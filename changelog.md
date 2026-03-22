@@ -1,0 +1,105 @@
+# 🖤 CHRONICLE: VantaCore
+
+---
+
+## [4.0.0] — 2026-03-21 — THE ULTIMATE REBIRTH
+> *From prototype to production weapon. The Singularity has awakened.*
+
+### 🌐 Domain Secured
+- **vantacore.net** — registered March 21, 2026
+- 1-year registration with auto-renew and free WHOIS privacy
+- Preparing for Vercel deployment — the world is about to see this
+
+### 🔥 Architecture — Full Client-Side Engine
+- **Zero backend, zero server, zero data collection** — 100% browser processing
+- Ported `wolf_core.py` Singularity engine to TypeScript (`singularity.ts`)
+- User data NEVER leaves the browser — privacy by design
+- Stack: **React 19 + TypeScript 5 + Vite 6 + Tailwind CSS + Framer Motion + Zustand**
+
+### 🛡️ Engine Fixes (V4 Critical)
+- **Code block preservation** — ``` fences and inline ` ` survive compression intact
+- **Guillotine audit** — removed dangerous tech words (`code`, `class`, `input`, `output`, `data`, `test`, `windows`, `app`) from the kill list
+- **Tech generalization fix** — replaced broken `endswith('rs'/'py')` regex with explicit programming language set
+- **Underscore regex fix** — Python identifiers (`__init__`, `_private`, `__main__`) now preserved
+- **500K+ token stress test** — 2,058,615 chars → 138,729 chars (**93.26%** reduction) in **61.6ms**
+
+### 🎨 The Ultimate Frontend — Built to Kill
+Complete frontend rebuild from a mega-reference HTML created across 3 AI tools (Gemini Pro, Claude, and others), merged into one definitive design.
+
+#### Typography System
+- **Orbitron** (700-900) → All titles, headers, buttons, stats — uppercase, wide letter-spacing
+- **Crimson Text** (400-700) → All body text, descriptions, taglines — elegant serif
+- **JetBrains Mono** (400-600) → Code content, counters, technical stats — monospace
+
+#### Layout System
+- **Percentage-based containers**: `width: 90%; max-width: 1280px` — fills ANY screen
+- **Hero text**: `width: 85%; max-width: 1152px` — narrower for centered readability
+- **96px vertical section padding** — proper breathing room between sections
+- Responsive breakpoints for mobile (480px), tablet (768px), and desktop (1024px+)
+
+#### Design System
+- **Carbon fiber texture** — repeating diagonal overlay on body::before
+- **Glass panels** — `linear-gradient(135deg)` with `backdrop-filter: blur(20px)`
+- **Custom scrollbar** — 6px width, blood-ruby on hover
+- **Selection highlight** — `rgba(196, 30, 58, 0.3)` (ruby tint)
+- **Sticky header** — backdrop blur + scroll-reactive ruby border-bottom
+
+#### DropZone — 3 Reactive States
+- **Idle**: 450px min-height, dashed border, floating upload icon (3s breathe animation)
+- **Hover**: Ruby border shimmer, animated gradient mask-composite, TWO orbit scanner squares rotating around the perimeter (clockwise + counter-clockwise), deep dark background with inset ruby glow
+- **Dragging**: Scale 1.02, scanning line sweep, ruby grid overlay (30px animated grid), 4 floating ruby particles at corners, orbit scanners speed up to 3s per orbit, upload icon scales 1.2 with intense glow
+
+#### UNLEASH Button — Corner Expansion Animation
+- 8 corner pieces (small ruby bars at each corner with triple-layer glow)
+- On hover: all corners **EXPAND** to form a full border
+- Flood fill (`scaleX` animation) fills background with ruby
+- Text inverts from muted-steel to black
+
+#### Metrics Dashboard
+- **Before/After** grid layout with large JetBrains Mono numbers
+- Token estimates below each value (`chars • ~tokens` format)
+- Animated ruby progress bar with pulsing glow
+- Large Orbitron percentage with ruby text-shadow
+- Footer: processing time + code blocks protected
+
+#### Output Section
+- 4 download format buttons: **.TXT** | **.MD** | **.PDF** | **.JSON** (ruby style)
+- **Copy to Clipboard** (glass style) with checkmark confirmation
+- Read-only monospace textarea for compressed output preview
+
+#### Content Updates
+- Step 4 "The Guillotine" description updated to: *"Domain-specific lexicon engine that eliminates 400+ categories of conversational filler, emotional padding, and noise patterns — preserving only actionable outcomes."*
+- Footer: "Built with ❤️ by VULLKI • vantacore.net" / MIT License / V4.0 subtitle
+- "Built For Everyone Fighting The Token War" section — 5 audience cards (3-column grid)
+
+### 📝 SEO
+- Updated `index.html` with proper title, meta description, and theme-color
+- Semantic HTML5 structure throughout
+
+---
+
+## [3.5.0] — 2026-01-23 — THE RED SQUARE PURGE
+
+- Rebranded from "xChunker" to **VantaCore** (inspired by Vantablack — the darkest material)
+- Name reflects the "Data Black Hole" philosophy and ultra-dark premium aesthetic
+- All documentation and code headers updated to reflect new identity
+- Singularity V3.5 — 400+ word Guillotine lexicon
+- **98.87% reduction** on 950KB session (0.19 seconds)
+- **96.23% reduction** on 200K token Antigravity session
+
+---
+
+## [3.0.0] — 2025-12-31 — MISSION SINGULARITY
+
+- Phase 2: Massive Data Victory (118K Tokens / 17.7M Chars) → 99.81% Reduction
+- Phase 3: The Singularity (MCP + OCR Foundation):
+  - Refactored core into `wolf_core.py`
+  - Implemented `wolf_mcp.py` AI Bridge
+  - Crushed `hacked_system` log (608KB → 17KB) → 97.11% Reduction
+- **Transformation**: Switched to raw `.txt` output to remove 100% of metadata overhead
+- **Logic**: Implemented 'The Singularity' (V3) featuring nuclear meta-purging and global sliding-window shredding
+- **Status**: Finalized and verified via Gemini Tokenizer
+
+---
+
+**BUILT BY VULLKI**
