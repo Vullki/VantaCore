@@ -2,6 +2,17 @@
 
 ---
 
+## [4.7.1] -- 2026-12-01 -- VULLKI CLEANUP
+> *Public credits, links and test fixtures cleaned for open source.*
+
+### Changed
+- Credits now read VULLKI; GitHub links point to Vullki/VantaCore (merged the PR #8 rename).
+- Docs use relative paths instead of local machine paths.
+- Continuity fixtures use neutral wording; image metadata stripped from logos and favicons.
+- Service worker cache renamed so returning visitors get the fresh shell.
+
+---
+
 ## [4.7.0] -- Unreleased -- STITCH VISUAL REFRESH
 > *Homepage visual refresh (Stitch-inspired polish) with accurate benchmark tiles and restored copy.*
 
@@ -169,7 +180,7 @@
 - Cloudflare DNS protection active
 
 ### 📦 GitHub
-- Public repository live: **[DVRK-ORG/VantaCore](https://github.com/DVRK-ORG/VantaCore)**
+- Public repository live: **[Vullki/VantaCore](https://github.com/Vullki/VantaCore)** (the organization was then named DVRK-ORG)
 - Professional README with 3D logo, badges, real-world benchmarks, and full docs
 - `v4.0.0` official release published with source archives
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vantacore-v4.2.0-freemium-framing';
+const CACHE_NAME = 'vantacore-v4.7.1-vullki';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
