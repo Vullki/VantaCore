@@ -2,11 +2,11 @@
 
 ---
 
-## [4.8.0] -- Unreleased -- SESSION STRIPPER
+## [4.8.0] -- 2026-12-05 -- SESSION STRIPPER
 > *A free, standalone page that strips embedded image code out of AI chat exports and keeps the conversation.*
 
 ### Status
-- Commit `e18a83b` on `feat/session-stripper`, opened as PR #9 into `main` on 2026-12-05. Not merged, so not on vantacore.net yet.
+- Commit `e18a83b` on `feat/session-stripper`, PR #9, merged into `main` on 2026-12-05. A merge to `main` deploys to vantacore.net.
 - Cloudflare Pages built the branch preview and both PR checks pass (Cloudflare Pages, GitGuardian).
 - On that preview `/strip` serves the new page, `/strip/` and `/strip.html` redirect to it, and `/`, `/security` and `/memory-lab` answer as before.
 
@@ -35,7 +35,8 @@
   - bare code after `=` and bare URL-safe code were missed;
   - escaped JSON was reported as already clean;
   - the pattern used a lookbehind, which Safari older than 16.4 cannot load, and the sections below the first screen stayed hidden when the script failed;
-  - dragging text inside the box wiped it, a quick second run could show the first run's numbers, and small pastes lost their `` line endings.
+  - dragging text inside the box wiped it, a quick second run could show the first run's numbers, and small pastes lost their `
+` line endings.
 
 ### Unchanged
 - The Singularity engine is not touched. `npm run continuity:check` gives the same result as before.
