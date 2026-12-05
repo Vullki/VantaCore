@@ -5,6 +5,11 @@
 ## [4.8.0] -- Unreleased -- SESSION STRIPPER
 > *A free, standalone page that strips embedded image code out of AI chat exports and keeps the conversation.*
 
+### Status
+- Commit `e18a83b` on `feat/session-stripper`, opened as PR #9 into `main` on 2026-12-05. Not merged, so not on vantacore.net yet.
+- Cloudflare Pages built the branch preview and both PR checks pass (Cloudflare Pages, GitGuardian).
+- On that preview `/strip` serves the new page, `/strip/` and `/strip.html` redirect to it, and `/`, `/security` and `/memory-lab` answer as before.
+
 ### Added
 - **Session Stripper** at `/strip`: paste or drop an AI chat export and it removes embedded base64 file code (images, and audio, video, PDF and font files stored the same way). Every other character stays as it was. Runs in the browser; nothing is uploaded; no account and no daily limit.
 - It removes Markdown images that hold a base64 data URI, other base64 data URIs of 256+ characters, and bare base64 of 1,000+ characters when its first bytes are a known file type (how Claude Code session files store screenshots). Each one is replaced by a one-line marker such as `[image removed · PNG · 271 KB · name.png]`.
@@ -22,11 +27,21 @@
 - JSON that escapes every slash as `\/` is left alone; the page says so instead of calling the file clean.
 - Downloads add a VantaCore header, so the exact stripped text (for example a `.jsonl` that must stay valid) comes from Copy.
 
+### Review
+- A second, independent review before the commit found nine defects; all are fixed and each has a check:
+  - one very large image in a single log line (about 4 MB and up) overflowed the pattern and stopped the tool without a message;
+  - long image labels were cut at 80 characters, which could break a JSON string in the middle of an escape;
+  - text touching the end of the code (`-->` closing an HTML comment, a trailing `_`) was swallowed with it;
+  - bare code after `=` and bare URL-safe code were missed;
+  - escaped JSON was reported as already clean;
+  - the pattern used a lookbehind, which Safari older than 16.4 cannot load, and the sections below the first screen stayed hidden when the script failed;
+  - dragging text inside the box wiped it, a quick second run could show the first run's numbers, and small pastes lost their `` line endings.
+
 ### Unchanged
 - The Singularity engine is not touched. `npm run continuity:check` gives the same result as before.
 
 ### Not verified yet
-- The `/strip` rule in `_redirects` on Cloudflare Pages itself (it copies the working `/security` rule; checked only on a local preview).
+- The tool clicked through in a browser on the Cloudflare preview (paste, downloads, Send it to Singularity). The routes there were checked by request only; the click-through was done on a local preview of the same build.
 - Safari, Firefox and a real phone. Checked in desktop Chrome and a 390 px headless Chrome viewport.
 
 ### Notes
