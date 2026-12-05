@@ -2,6 +2,39 @@
 
 ---
 
+## [4.8.0] -- Unreleased -- SESSION STRIPPER
+> *A free, standalone page that strips embedded image code out of AI chat exports and keeps the conversation.*
+
+### Added
+- **Session Stripper** at `/strip`: paste or drop an AI chat export and it removes embedded base64 file code (images, and audio, video, PDF and font files stored the same way). Every other character stays as it was. Runs in the browser; nothing is uploaded; no account and no daily limit.
+- It removes Markdown images that hold a base64 data URI, other base64 data URIs of 256+ characters, and bare base64 of 1,000+ characters when its first bytes are a known file type (how Claude Code session files store screenshots). Each one is replaced by a one-line marker such as `[image removed · PNG · 271 KB · name.png]`.
+- Before and after numbers (characters, estimated tokens, percent, what was removed), Copy, and branded TXT / MD / JSON downloads marked `format: stripped-session` and `import_compatible: false`.
+- **Send it to Singularity**: opens the VantaCore tool with the stripped session already loaded. The text moves through the browser's session storage in the same tab.
+- `npm run strip:check`: 63 checks on generated fixtures (no real session data in the repository).
+- Header and footer links to the Session Stripper; `/strip` added to the sitemap.
+
+### Measured
+- Six real Markdown exports (ChatGPT, Claude, DeepSeek, Gemini): 3,091,769 characters down to 22,156. Two exports that keep images as links came back unchanged. One Claude Code `.jsonl` session: two screenshots removed, every line still valid JSON.
+- A 19.2 million character file strips in about 13 ms in Chrome on the development machine. A single 12 million character image in one log line is covered by a check.
+
+### Known limits
+- Base64 broken across several lines is not detected.
+- JSON that escapes every slash as `\/` is left alone; the page says so instead of calling the file clean.
+- Downloads add a VantaCore header, so the exact stripped text (for example a `.jsonl` that must stay valid) comes from Copy.
+
+### Unchanged
+- The Singularity engine is not touched. `npm run continuity:check` gives the same result as before.
+
+### Not verified yet
+- The `/strip` rule in `_redirects` on Cloudflare Pages itself (it copies the working `/security` rule; checked only on a local preview).
+- Safari, Firefox and a real phone. Checked in desktop Chrome and a 390 px headless Chrome viewport.
+
+### Notes
+- The page loads its three fonts from the site itself. It uses the same Google Analytics tag as the homepage, with anonymous counts only (a strip ran, a download, a hand-off); never the text or a file name.
+- The homepage header hides its "100% Client-Side" badge between 1024 px and 1279 px to make room for the new link.
+
+---
+
 ## [4.7.1] -- 2026-12-01 -- VULLKI CLEANUP
 > *Public credits, links and test fixtures cleaned for open source.*
 

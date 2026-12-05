@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Github, Zap, Clock, Home, BookOpen } from 'lucide-react'
+import { Github, Zap, Clock, Home, BookOpen, Scissors } from 'lucide-react'
 
 interface HeaderProps {
   onHistoryToggle?: () => void
@@ -75,11 +75,15 @@ export function Header({ onHistoryToggle, activePath = window.location.pathname 
             <BookOpen size={13} />
             Memory Lab
           </a>
+          <a href="/strip" className="site-nav-link site-nav-stripper">
+            <Scissors size={13} />
+            Stripper
+          </a>
         </nav>
 
         {/* Right */}
         <div className="flex items-center gap-3">
-          <div className="hidden sm:flex items-center gap-1.5 font-mono text-[11px] text-obsidian-silver tracking-[0.5px]">
+          <div className="hidden sm:flex lg:hidden xl:flex items-center gap-1.5 whitespace-nowrap font-mono text-[11px] text-obsidian-silver tracking-[0.5px]">
             <Zap size={14} className="text-blood-ruby" />
             <span>100% Client-Side</span>
           </div>
