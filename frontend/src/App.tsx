@@ -15,6 +15,8 @@ import { Footer } from './components/Footer'
 import { HistorySidebar } from './components/HistorySidebar'
 import { MemoryLabArticle, MemoryLabIndex } from './pages/MemoryLab'
 import { usePageMeta } from './utils/pageMeta'
+import { useCompressionStore } from './stores/compressionStore'
+import { takeHandoff } from './stripper/handoff'
 
 function getCurrentPath() {
   const path = window.location.pathname
@@ -27,6 +29,16 @@ function getCurrentPath() {
 }
 
 function HomePage({ onHistoryToggle }: { onHistoryToggle: () => void }) {
+  // "Send it to Singularity" on /strip leaves a stripped session for the tool to pick up, once.
+  useEffect(() => {
+    const handoff = takeHandoff()
+    if (!handoff) return
+    const { setInputText, setInputFileName } = useCompressionStore.getState()
+    setInputText(handoff.text)
+    setInputFileName(handoff.fileName || 'Stripped session')
+    window.requestAnimationFrame(() => document.getElementById('tool')?.scrollIntoView({ block: 'start' }))
+  }, [])
+
   return (
     <>
       <Header onHistoryToggle={onHistoryToggle} />
@@ -103,8 +115,8 @@ function App() {
       }
 
       const url = new URL(href, window.location.origin)
-      // /security is a static page, so let the browser load it instead of routing inside the app.
-      if (url.origin === window.location.origin && url.pathname === '/security') {
+      // /security and /strip are static pages, so let the browser load them instead of routing inside the app.
+      if (url.origin === window.location.origin && (url.pathname === '/security' || url.pathname === '/strip')) {
         return
       }
 

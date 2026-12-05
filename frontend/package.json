@@ -9,9 +9,13 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "validate:compression": "node --experimental-strip-types scripts/validate-compression.ts",
-    "continuity:check": "node --experimental-strip-types scripts/continuity-check.ts"
+    "continuity:check": "node --experimental-strip-types scripts/continuity-check.ts",
+    "strip:check": "node --experimental-strip-types scripts/strip-check.ts"
   },
   "dependencies": {
+    "@fontsource/crimson-text": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/orbitron": "^5.3.0",
     "@tailwindcss/vite": "^4.2.2",
     "framer-motion": "^12.38.0",
     "lucide-react": "^0.577.0",

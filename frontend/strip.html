@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-7KXK0JJPHQ"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'G-7KXK0JJPHQ');
+    </script>
+    <script>document.documentElement.classList.add('js')</script>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/logo-192.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Session Stripper: Remove Base64 Images from AI Chat Exports</title>
+    <meta name="description" content="Free tool that removes embedded base64 image code from ChatGPT, Claude, Gemini and other AI chat exports. Runs in your browser. No sign-up, nothing uploaded." />
+    <meta name="theme-color" content="#050505" />
+    <meta name="author" content="VULLKI" />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://vantacore.net/strip" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://vantacore.net/strip" />
+    <meta property="og:title" content="Session Stripper: Remove Base64 Images from AI Chat Exports" />
+    <meta property="og:description" content="Strip the image code out of an AI chat export and keep the conversation. Free, in your browser, nothing uploaded." />
+    <meta property="og:image" content="https://vantacore.net/OG.jpg" />
+    <meta property="og:site_name" content="VantaCore" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Session Stripper: Remove Base64 Images from AI Chat Exports" />
+    <meta name="twitter:description" content="Strip the image code out of an AI chat export and keep the conversation. Free, in your browser, nothing uploaded." />
+    <meta name="twitter:image" content="https://vantacore.net/OG.jpg" />
+
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebApplication",
+      "@id": "https://vantacore.net/strip#app",
+      "name": "VantaCore Session Stripper",
+      "url": "https://vantacore.net/strip",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "Any (runs in the browser)",
+      "description": "Removes embedded base64 image, audio, video and file code from AI chat exports and leaves every other character as it was. Runs in the browser; nothing is uploaded.",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "isPartOf": { "@type": "WebSite", "name": "VantaCore", "url": "https://vantacore.net/" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Is my session uploaded anywhere?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. The stripper is a script that runs inside this browser tab. Your text is read by your browser, changed in memory, and handed back to you. There is no server that receives it. The page uses Google Analytics to count visits and how often the tool is used, never the text." }
+        },
+        {
+          "@type": "Question",
+          "name": "Why is there image code inside my chat export?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Many export tools write each picture into the file itself as base64 text, so that one file holds everything. A single screenshot becomes tens or hundreds of thousands of characters. In the six exports we measured, the image code was 87% to 99.9% of the file." }
+        },
+        {
+          "@type": "Question",
+          "name": "Will the next AI still understand the chat without the images?",
+          "acceptedAnswer": { "@type": "Answer", "text": "It keeps everything that was written: your messages and the model's replies, including its description of each picture. A short marker shows where each image was. A model reading pasted base64 does not see a picture, only a very long string of characters, so nothing readable is lost." }
+        },
+        {
+          "@type": "Question",
+          "name": "Which exports does it work with?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Any text file: .md, .txt, .json, .jsonl, .html. We tested it on Markdown exports of ChatGPT, Claude, Gemini and DeepSeek chats and on Claude Code session files (.jsonl). Exports that keep images as web links have nothing to strip and come back unchanged; that was the case for the Google AI Studio and Qwen exports we tested." }
+        },
+        {
+          "@type": "Question",
+          "name": "Is there a size limit?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Files up to 50 MB. There is no daily limit and no account." }
+        },
+        {
+          "@type": "Question",
+          "name": "What does Send it to Singularity do?",
+          "acceptedAnswer": { "@type": "Answer", "text": "It opens VantaCore's capsule engine on this same site with your stripped session already loaded. The text moves inside your browser, in the same tab. The capsule engine's free demo allows 5 compressions a day." }
+        }
+      ]
+    }
+  ]
+}
+    </script>
+    <link rel="stylesheet" href="/src/stripper/page.css" />
+  </head>
+  <body>
+    <a class="skip" href="#tool">Skip to the tool</a>
+
+    <header class="bar">
+      <a class="brand" href="/" aria-label="VantaCore home">
+        <span class="brand__mark" aria-hidden="true">V</span>
+        <span class="brand__text">
+          <span class="brand__name">Vanta<b>Core</b></span>
+          <span class="brand__sub">Session Stripper</span>
+        </span>
+      </a>
+      <nav class="bar__nav" aria-label="Primary">
+        <a href="/">Home</a>
+        <a href="/#tool">Singularity</a>
+        <a href="/memory-lab">Memory Lab</a>
+        <a href="/strip" aria-current="page">Stripper</a>
+      </nav>
+      <div class="bar__right">
+        <span class="bar__note">Runs in your browser</span>
+        <a class="btn btn--ghost btn--sm" href="https://github.com/Vullki/VantaCore" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </header>
+
+    <main>
+      <!-- 01 HERO + TOOL -->
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="wrap hero__grid">
+          <div class="hero__copy">
+            <p class="label" data-load="1"><span class="label__n">01</span>Session Stripper<span class="label__dot"></span>Free</p>
+            <h1 id="hero-title" data-load="2">Strip the <em>images.</em><br />Keep the conversation.</h1>
+            <p class="lede" data-load="3">AI chat exports store every picture as a wall of base64 code. In the exports we measured it was 87% to 99.9% of the file, and as pasted text it only burns tokens. Drop the export here and get the conversation back, clean.</p>
+
+            <form class="tool" id="tool" novalidate data-load="4">
+              <label class="tool__label" for="src">Your export</label>
+              <div class="tool__box" id="dropzone">
+                <textarea id="src" rows="6" spellcheck="false" autocomplete="off" placeholder="Paste a chat export here, or drop a file on this box"></textarea>
+                <div class="tool__held" id="held" hidden>
+                  <div class="tool__held-text">
+                    <b id="held-name"></b>
+                    <span id="held-size"></span>
+                  </div>
+                  <button type="button" class="btn btn--ghost btn--sm" id="held-clear">Clear</button>
+                </div>
+                <div class="tool__drop" aria-hidden="true">Drop the file</div>
+              </div>
+              <div class="tool__row">
+                <button class="btn btn--cut" type="submit" id="go">Strip the images</button>
+                <input class="sr-only" id="file" type="file" accept=".md,.markdown,.txt,.json,.jsonl,.html,.htm,.csv,.log,text/*,application/json" />
+                <label class="btn btn--ghost" for="file">Choose a file</label>
+                <button class="btn btn--text" type="button" id="sample">Try a sample</button>
+              </div>
+              <p class="tool__msg" id="msg" role="status" aria-live="polite"></p>
+              <noscript><p class="tool__msg tool__msg--show">This tool runs inside your browser, so it needs JavaScript switched on. Nothing is sent to a server.</p></noscript>
+            </form>
+
+            <ul class="trust" data-load="5">
+              <li>Free</li>
+              <li>No sign-up</li>
+              <li>Nothing uploaded</li>
+              <li>No daily limit</li>
+            </ul>
+          </div>
+
+          <div class="hero__stage" data-load="3">
+            <div class="doc" id="doc" data-state="demo">
+              <div class="doc__bar">
+                <span class="doc__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="doc__name" id="doc-name">chatgpt-export.md</span>
+                <span class="doc__tag" id="doc-tag">example</span>
+                <button class="doc__pause" type="button" id="pause" data-pause aria-pressed="false">Pause</button>
+              </div>
+
+              <p class="sr-only">Example: a real ChatGPT export with two images went from an estimated 525,750 tokens to 108 after stripping.</p>
+
+              <!-- Demo: a made-up chat, drawn at the proportions of a real export -->
+              <div class="doc__demo" id="demo" aria-hidden="true">
+                <div class="demo__flow">
+                  <p class="d-h">## You</p>
+                  <p class="d-t">What is in this picture?</p>
+                  <div class="d-slot">
+                    <p class="d-wall">![bridge.webp](data:image/webp;base64,UklGRiSgAABXRUJQVlA4IBigAACwQQGdASoABAAEPm0ylUekIqInJTUqmIANiWdu/Fud+Qr+o/yH9G/sH5gf2z2R/qX+C/tP7W/1z/o+oD0A/M/+7+4D9gP3A/vP++/aL96vvZ/Wv/A/0n9i/5f+4/3X91/8T/X/27/kf5P/Z/3//rf7T/xf//9wH8u/qv+x/tv+U/6f9+/8X/q/4D/6f+f/1P/9/8X/1/9H/4/+r/9P/6/9H/8f/2/0f/J/2H/M/53+6/8v+3/9r/Af7z/Mf5//U/4H/Xf4r/Kf5f/H/5H/Gf4//bf4f/D/5r/2/6P/D/+D/ef4//Af57/E/5r/Nf5X/E/5D/H/5P/I/5z/Lf5X/Pf5n/M/5f/K/5r/M/5v/Nf5//Nf5z/N/53/O/53/Pf5//P/5//Qf6H/Rf6L/Rf6P/R/6T/Sf6X/S/6b/Tf6f/T/6j/Uf6n/U/6v/V/6z/Wf63/W/67/Xf6//X/7D/Yf7H/Y/7L/Zf7P/Z/7T/af7X/a/7b/bf7f/b/7j/cf7n/c/7r/df7v/d/7z/ef73/e/77/ff7//f/8D/gf8H/g/8L/hf8P/h/8T/if8X/i/8b/jf8f/j/8j/kf8n/k/8r/lf8v/l/8z/mf83/m/87/nf8//n/9D/of9H/o/9L/pf9P/p/9T/qf9X/q/9b/rf9f/r/9j/sf9n/s/9r/tf9v/t/9z/uf93/u/97/vf9//v/+D/wf+H/w/+L/xf+P/x/+T/yf+X/y/+b/zf+f/z/+j/0f+n/0/+r/1f+v/1/+z/2f+3/2/+7/3f+//3//B/4P/D/4f/E/4n/F/4v/G/43/H/4//I/5H/J/5P/K/5X/L/5f/M/5n/N/5v/O/53/P/5//Q/6H/R/6P/S/6X/T/6f/U/6n/V/6v/W/63/X/6//Y/7H/Z/7P/a/7X/b/7f/c/7n/d/7v/e/73/f/7//g/8H/h/8P/i/8X/j/8f/k/8n/l/8v/m/83/n/8//o/9H/p/9P/q/9X/r/9f/s/9n/t/9v/u/93/v/9//wf+D/w/+H/xP+J/xf+L/xv+N/x/+P/yP+R/yf+T/yv+V/y/+X/zP+Z/zf+b/zv+d/z/+f/0P+h/0f+j/0v+l/0/+n/1P+p/1f+r/1v+t/1/+v/2P+x/2f+z/2v+1/2/+3/3P+5/3f+7/3v+9/3/+//4P/B/4f/D/4v/F/4//H/5P/J/5f/L/5v/N/5//P/6P/R/6f/T/6v/V/6//X/7P/Z/7f/b/7v/d/7//f/8H/g/8P/h/8T/if8X/i/8b/jf8f/j/8j/kf8n/k/8r/lf8v/l/8z/mf83/m/87/nf8//n/9D/of9H/o/9L/pf9P/p/9T/qf9X/q/9b/rf9f/r/9j/sf9n/s/9r/tf9v/t/9z/uf93/u/97/vf9//v/+D/wf+H/w/+L/xf+P/x/+T/yf+X/y/+b/zf+f/z/+j/0f+n/0/+r/1f+v/1/+z/2f+3/2/+7/3f+//3//B/4P/D/4f/E/4n/F/4v/G/43/H/4//I/5H/J/5P/K/5X/L/5f/M/5n/N/5v/O/53/P/5//Q/6H/R/6P/S/6X/T/6f/U/6n/V/6v/W/63/X/6//Y/7H/Z/7P/a/7X/b/7f/c/7n/d/7v/e/73/f/7/AAA=)</p>
+                    <p class="d-mark">[image removed · WEBP · 39 KB · bridge.webp]</p>
+                  </div>
+                  <div class="demo__after demo__after--1">
+                    <p class="d-h">## ChatGPT</p>
+                    <p class="d-t">A red suspension bridge at dusk, seen from the water. Fog sits on the far tower.</p>
+                    <p class="d-h">## You</p>
+                    <p class="d-t">Make the sky stormier.</p>
+                    <div class="d-slot">
+                      <p class="d-wall">![image](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABAAAAAQACAIAAADwf7zUAAEAAElEQVR4nOz9d7hlR3UmDq9Vtfc++ebQOQe1cgQEKBCEyBgwGIM9M2ObGY/tsWc89thjf2OP02/8ObzB45x7hjZGgkQQSgC5Va3YOd/b3TdnHuCdqqqvj+qzr6du0GoG4T0PO9Tpw7vfWrVqrXrXqqrFw8QmOXqt7Nq1q729feLEiQsXLqyurgoh+vr6pk+ffuTIkcuXL1911VXz588/duzYzZs3S6VSsVi8cuXK7Nmzn3nmmVKpdO3atYULF27fvn3VqlXXrl1TSrVaLcdx0jS9c+fO4sWLwzB89dVXi8Vif3//k08+eeXKFd/3z5w5I6WcNm3a9u3bT506NWXKlF27dvm+f+bMmbGxsVmzZp08efL69eu9vb133333Bz7wgaVLl/7qr/7q2NjY9u3bV6xYMTU19cwzz0RRtGLFiq1bt5ZKpVu3bkkp58yZs3Xr1mq1Onv27F27dvX39xcKhStXrkyfPn3nzp21Wq3RaJw4ceLmzZvVavX69evlcnnmzJkvvPBCtVq9ePHilStX5s2bt3379hkzZhw9elRKuWnTpttvv33Xrl0jIyO+73d1dU2bNu3555+/efNmrVbbsmXLxMTE3r17b926tWrVqmefffbee+9taWl55ZVXFi5cuHnz5pmZmSNHjpRKpWnTpl24cGHhwoXnz59/8MEHN23a9Od//uc3btwYHBw8fPjw1KlTDx06dO3atVmzZp0+fXrFihW7du3SWt9+++07duz44Ac/+NJLL/3bv/3btm3bdu7c+dprr1UqlWPHjr3wwgsXL17ct2/fnj177r777u9973tLliz51re+dePGjXvuuWf79u0rV66cmpp64YUXZs6cOX369P/4j/948MEHt2zZMnPmzOnTp+/bt2/37t3z58+fOXPmjh07fN8/dOjQzZs3BwYGXnvttSVLlvzlX/7l3r17X3nllYULF05OTh4+fPjWrVvz588/efLk7NmzP/vZzx48ePDIkSNXr149fvz4tWvXrl+/fuXKlXq9fuzYsdWrV3/zm9989NFH9+zZMzU1deTIkcnJydmzZx87duyGG24YHBx8+eWXt2/fvmPHjsHBwRkzZuzYsWPhwoUzZsx44YUXFi9efP/99//6r//68PDwoUOH7r333u3btw8MDFSr1Z07d86ZM2fz5s233XbbkSNHTp48uX79+pkzZ+7fv/+xxx47cuTI6tWrn3zyyY0bN+7du7darY6Pj58+fXpwcHDGjBknT55cuHDhf/zHf5w+fbq3t/eFF15YtmzZ0aNHZ86c+fzzz1+8eLG/v3///v1Syrvvvvull166efPmr/zKr7z44ovbtm178skn58+fv2vXrkajsX79+v/8z/9cunTp0aNHX3311XXr1u3evXvRokU7duyYO3fuY489ds8992zbtm3z5s0vvvjiunXrXn311SVLljz00EMPPPDAzZs377777g984APf+973Dh48eOjQoeXLl2/fvn3BggXbtm2bM2fO/Pnzt27dunDhwgsXLqxZs+brX//6I488snv37tWrV3/ve99btGjRzp07a7Xa9u3bV6xYMTU19dxzz82ZM2fnzp0LFiwYHBzs7e09ffr0xYsXFy9efODAgbvuumvXrl1r1669dOnS8ePH+/v7q9Xq6OjoggULjh07tnLlyq1bt/7RH/3Rnj17Vq5ceeDAgUOHDlWr1VOnTp08efLmzZtnz569fPny7du3b926dfbs2Tt27Jg5c+bdd9/9la985fTp05s3b96xY8esWbP27dvX398/derU1atXz549e8+ePQsXLjx58uSSJUu++MUv7tu3b2Bg4IknnpgzZ86ePXv6+/svXLjw0EMPPf/880uXLv3mN7+5atWqgwcPrl27dvv27UuXLp2YmJg9e/aOHTsWLVp04cKF1atXHzp0aPXq1c8//3xvb+/27dvXrVu3ffv2xYsXnzx5ctasWefPn1+wYMHhw4cnJyc3bdr07LPP/smf/Mlrr7129913b9++vbe398yZM4sXL758+fLChQufeOKJRx555JVXXlm9evXFixdnzJhx5syZefPm7du3b+bMmd/85jf/83/+z7/97W8HBgZef/31vr6+c+fOLV26dPfu3TNmzNi7d+/q1au/9a1vfehDHzp06NCKFStefPHFuXPnnjlzpr+//9y5c8uWLdu7d+/q1au/9rWv/dqv/dqLL77Y399/4MCBefPmnT59ura2duHCheXLl+/YsWPdunVf/vKXf+qnfurJJ59cvHjxzp07lyxZcuHCheXLl2/fvn3dunVf/OIX/9N/+k//9m//tnbt2j179gwMDIyPj69YseLFF19ct27d1772tR//8R9/8skn165du3v37mXLlp07d27ZsmX79u1bvXr1V77ylf/23/7bk08+uXbt2r179w4ODp47d27FihX79u1bvXr1l7/85Z/5mZ95/vnn165du3fv3pUrV545c2blypV79+5ds2bNF77whV/+5V/+zne+s2bNmr17965aterUqVMrVqzYt2/f2rVrv/jFL/7n//yfn3jiiTVr1uzZs2dgYODMmTMrV67cu3fvmjVrvvzlL//cz/3cd77znbVr1+7evXvFihUXL15csWLFnj171qxZ87WvfU0Hl4w1DQAAAABJRU5ErkJggg==)</p>
+                      <p class="d-mark">[image removed · PNG · 1.5 MB]</p>
+                    </div>
+                    <div class="demo__after demo__after--2">
+                      <p class="d-h">## ChatGPT</p>
+                      <p class="d-t">Done. Heavier cloud, rain over the water, the bridge lights left on.</p>
+                    </div>
+                  </div>
+                </div>
+                <p class="demo__gone"><b>2,102,565</b> characters of image code removed. Every word kept.</p>
+              </div>
+
+              <!-- Result: filled in by the tool -->
+              <div class="doc__result" id="result" hidden>
+                <dl class="stats">
+                  <div class="stat stat--big"><dt>Smaller by</dt><dd><span id="r-pct">0</span><small>%</small></dd></div>
+                  <div class="stat"><dt>Characters</dt><dd><s id="r-chars-a"></s><b id="r-chars-b"></b></dd></div>
+                  <div class="stat"><dt>Tokens, estimated</dt><dd><s id="r-tok-a"></s><b id="r-tok-b"></b></dd></div>
+                  <div class="stat"><dt>Removed</dt><dd><b id="r-removed"></b></dd></div>
+                </dl>
+                <p class="result__note" id="r-note" hidden></p>
+                <pre class="preview" id="preview" tabindex="0" aria-label="Preview of the stripped session"></pre>
+                <div class="actions">
+                  <button class="btn btn--light" type="button" id="copy">Copy</button>
+                  <span class="actions__dl" role="group" aria-label="Download">
+                    <span class="actions__dl-label">Download</span>
+                    <button class="btn btn--ghost btn--sm" type="button" data-dl=".md">MD</button>
+                    <button class="btn btn--ghost btn--sm" type="button" data-dl=".txt">TXT</button>
+                    <button class="btn btn--ghost btn--sm" type="button" data-dl=".json">JSON</button>
+                  </span>
+                  <p class="actions__hint">Copy gives the stripped text exactly. Downloads add a short VantaCore header.</p>
+                </div>
+                <div class="send">
+                  <button class="btn btn--cut btn--wide" type="button" id="send">Send it to Singularity <span class="arr" aria-hidden="true"></span></button>
+                  <p class="send__note">Next step, optional: VantaCore folds the stripped session into a memory capsule the next model can pick up from. Same tab, nothing uploaded.</p>
+                </div>
+              </div>
+
+              <div class="doc__meter" id="meter">
+                <div class="meter__track" aria-hidden="true"><span class="meter__fill" id="meter-fill"></span></div>
+                <p class="meter__read"><span class="meter__k">Tokens, estimated</span><b id="meter-num">525,750</b><span class="meter__was" id="meter-was">was 525,750</span></p>
+              </div>
+            </div>
+            <p class="stage__cap" id="stage-cap">Numbers from a real ChatGPT export with two images. The chat shown is a made-up example.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 02 PINNED CHAPTER: where the weight is -->
+      <section class="weight" id="measured" aria-labelledby="weight-title">
+        <div class="weight__track" id="weight-track">
+          <div class="weight__pin">
+            <div class="wrap">
+              <div class="head">
+                <p class="label"><span class="label__n">02</span>Measured</p>
+                <h2 id="weight-title">Six real exports. <em>Watch what is left.</em></h2>
+                <p class="head__sub">Short chats with a picture or two, exported from four assistants. Red is image code. Silver is the conversation.</p>
+              </div>
+
+              <ol class="cols">
+                <li class="col" style="--i:0;--keep:7">
+                  <div class="col__bar" aria-hidden="true"><span class="col__cut"></span><span class="col__keep"></span></div>
+                  <p class="col__name">ChatGPT<small>image described</small></p>
+                  <p class="col__num"><s>57,485</s><b>4,030</b><span>characters</span></p>
+                </li>
+                <li class="col" style="--i:1;--keep:0.02">
+                  <div class="col__bar" aria-hidden="true"><span class="col__cut"></span><span class="col__keep"></span></div>
+                  <p class="col__name">ChatGPT<small>image generated</small></p>
+                  <p class="col__num"><s>2,102,997</s><b>432</b><span>characters</span></p>
+                </li>
+                <li class="col" style="--i:2;--keep:5.2">
+                  <div class="col__bar" aria-hidden="true"><span class="col__cut"></span><span class="col__keep"></span></div>
+                  <p class="col__name">Claude<small>image described</small></p>
+                  <p class="col__num"><s>58,747</s><b>3,056</b><span>characters</span></p>
+                </li>
+                <li class="col" style="--i:3;--keep:12.4">
+                  <div class="col__bar" aria-hidden="true"><span class="col__cut"></span><span class="col__keep"></span></div>
+                  <p class="col__name">DeepSeek<small>image described</small></p>
+                  <p class="col__num"><s>94,778</s><b>11,735</b><span>characters</span></p>
+                </li>
+                <li class="col" style="--i:4;--keep:0.7">
+                  <div class="col__bar" aria-hidden="true"><span class="col__cut"></span><span class="col__keep"></span></div>
+                  <p class="col__name">Gemini<small>image described</small></p>
+                  <p class="col__num"><s>364,675</s><b>2,497</b><span>characters</span></p>
+                </li>
+                <li class="col" style="--i:5;--keep:0.1">
+                  <div class="col__bar" aria-hidden="true"><span class="col__cut"></span><span class="col__keep"></span></div>
+                  <p class="col__name">Gemini<small>image generated</small></p>
+                  <p class="col__num"><s>413,087</s><b>406</b><span>characters</span></p>
+                </li>
+              </ol>
+
+              <p class="weight__total">
+                <span>All six</span>
+                <b>3,091,769</b><i class="arr" aria-hidden="true"></i><span class="sr-only">to</span><b class="is-after">22,156</b> characters
+                <em>99.2% was image code</em>
+              </p>
+              <p class="weight__foot">Markdown exports made with a browser export extension, stripped on 5 December 2026. Two more exports we tested, from Google AI Studio and Qwen, keep pictures as links: they came back unchanged, character for character.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 03 WHAT IT REMOVES / NEVER TOUCHES -->
+      <section class="rules" aria-labelledby="rules-title">
+        <div class="wrap">
+          <div class="head" data-reveal>
+            <p class="label"><span class="label__n">03</span>The cut</p>
+            <h2 id="rules-title">It removes file code. <em>Nothing else.</em></h2>
+          </div>
+
+          <div class="rules__grid">
+            <div class="rules__col rules__col--cut" data-reveal>
+              <h3>Removed</h3>
+              <ul class="rows">
+                <li>
+                  <p>Pictures written into Markdown</p>
+                  <code>![photo.png](data:image/png;base64,iVBORw0…)</code>
+                </li>
+                <li>
+                  <p>Base64 data URIs in HTML, CSS and JSON</p>
+                  <code>src="data:image/webp;base64,UklGR…"</code>
+                </li>
+                <li>
+                  <p>Bare image code in logs, the way Claude Code keeps screenshots. Only when its first bytes prove it is a file.</p>
+                  <code>"data":"iVBORw0KGgoAAAANSUhEUg…"</code>
+                </li>
+                <li>
+                  <p>Audio, video, PDF and font files stored the same way</p>
+                  <code>data:application/pdf;base64,JVBERi0…</code>
+                </li>
+              </ul>
+            </div>
+
+            <div class="rules__col" data-reveal style="--d:1">
+              <h3>Never touched</h3>
+              <ul class="rows">
+                <li><p>Your words and the model's words. Every other character stays exactly as it was.</p></li>
+                <li><p>Code blocks, tables, links, and pictures that are linked by URL.</p></li>
+                <li><p>Long codes that are not files: signatures, keys, certificates, hashes.</p></li>
+                <li><p>Short data URIs, under 256 characters. In a chat they are usually an example, not a file.</p></li>
+                <li><p>The file's structure. A JSON or JSONL export is still valid JSON afterwards.</p></li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="left" data-reveal>
+            <p class="left__k">What it leaves behind</p>
+            <p class="left__mark"><span>[image removed · PNG · 271 KB · chart-final.png]</span></p>
+            <p class="left__t">One line where each file was: what it was, how big, and its name when the export had one. The next reader knows a picture was there.</p>
+          </div>
+
+          <div class="limits" data-reveal>
+            <h3>Where it stops</h3>
+            <ul>
+              <li>Base64 that is broken across several lines, as in raw email files, is not detected.</li>
+              <li>JSON that writes every slash as <code>\/</code> is left alone for now. The tool tells you when it sees this.</li>
+              <li>Token counts are an estimate: characters divided by four.</li>
+              <li>It strips. It does not summarise, rewrite or reorder anything.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 04 THE DOOR -->
+      <section class="door" id="singularity" aria-labelledby="door-title">
+        <div class="wrap door__grid">
+          <div class="door__copy" data-reveal>
+            <p class="label"><span class="label__n">04</span>Next door</p>
+            <h2 id="door-title">Stripped is lighter. <em>A capsule is portable.</em></h2>
+            <p>Stripping removes what a model cannot read. VantaCore's Singularity engine works on what is left: it folds the conversation itself into a memory capsule, with the decisions, the open loops and the point where the session stopped, so the next model can carry on.</p>
+            <div class="door__actions">
+              <a class="btn btn--cut" id="door-send" href="/#tool"><span id="door-send-text">Open the Singularity engine</span> <span class="arr" aria-hidden="true"></span></a>
+              <a class="btn btn--text" href="/memory-lab/what-is-a-memory-capsule">What is a memory capsule?</a>
+            </div>
+            <p class="door__note">Free demo, in your browser: 5 compressions a day. Stripping has no limit.</p>
+          </div>
+
+          <div class="door__proof" data-reveal style="--d:1">
+            <p class="door__k">VantaCore official benchmark</p>
+            <p class="door__num"><span data-count="96.2" data-decimals="1">96.2</span><small>%</small></p>
+            <p class="door__line"><b>1,607,470</b><i class="arr" aria-hidden="true"></i><span class="sr-only">to</span><b>61,109</b> characters</p>
+            <p class="door__small">One real 1.6 million character AI session, compressed into a capsule.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 05 FAQ -->
+      <section class="faq" aria-labelledby="faq-title">
+        <div class="wrap faq__grid">
+          <div class="head" data-reveal>
+            <p class="label"><span class="label__n">05</span>Questions</p>
+            <h2 id="faq-title">Before you <em>paste.</em></h2>
+          </div>
+          <div class="faq__list" data-reveal style="--d:1">
+            <details open>
+              <summary>Is my session uploaded anywhere?</summary>
+              <p>No. The stripper is a script that runs inside this browser tab. Your text is read by your browser, changed in memory, and handed back to you. There is no server that receives it. The page uses Google Analytics to count visits and how often the tool is used, never the text.</p>
+            </details>
+            <details>
+              <summary>Why is there image code inside my chat export?</summary>
+              <p>Many export tools write each picture into the file itself as base64 text, so that one file holds everything. A single screenshot becomes tens or hundreds of thousands of characters. In the six exports we measured, the image code was 87% to 99.9% of the file.</p>
+            </details>
+            <details>
+              <summary>Will the next AI still understand the chat without the images?</summary>
+              <p>It keeps everything that was written: your messages and the model's replies, including its description of each picture. A short marker shows where each image was. A model reading pasted base64 does not see a picture, only a very long string of characters, so nothing readable is lost.</p>
+            </details>
+            <details>
+              <summary>Which exports does it work with?</summary>
+              <p>Any text file: .md, .txt, .json, .jsonl, .html. We tested it on Markdown exports of ChatGPT, Claude, Gemini and DeepSeek chats and on Claude Code session files (.jsonl). Exports that keep images as web links have nothing to strip and come back unchanged; that was the case for the Google AI Studio and Qwen exports we tested.</p>
+            </details>
+            <details>
+              <summary>Is there a size limit?</summary>
+              <p>Files up to 50 MB. There is no daily limit and no account.</p>
+            </details>
+            <details>
+              <summary>What does "Send it to Singularity" do?</summary>
+              <p>It opens VantaCore's capsule engine on this same site with your stripped session already loaded. The text moves inside your browser, in the same tab. The capsule engine's free demo allows 5 compressions a day.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- 06 CLOSE -->
+      <section class="close" aria-labelledby="close-title">
+        <div class="wrap">
+          <h2 id="close-title" data-reveal>Paste. Strip. <em>Carry on.</em></h2>
+          <div class="close__actions" data-reveal style="--d:1">
+            <a class="btn btn--cut" href="#tool" data-focus-tool>Strip a session</a>
+            <a class="btn btn--ghost" href="/">Open VantaCore</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap foot__grid">
+        <p>A free VantaCore tool by <b>VULLKI</b></p>
+        <nav aria-label="Footer">
+          <a href="/">VantaCore</a>
+          <a href="/memory-lab">Memory Lab</a>
+          <a href="/security">Security &amp; privacy</a>
+          <a href="https://github.com/Vullki/VantaCore" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+        <p class="foot__small">MIT License · Open source · Runs in your browser</p>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/stripper/page.ts"></script>
+  </body>
+</html>

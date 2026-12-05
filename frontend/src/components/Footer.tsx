@@ -8,6 +8,8 @@ export function Footer() {
         Built by <strong className="text-silver-white font-semibold">DARK</strong> —{' '}
         <a href="https://vantacore.net" className="text-blood-ruby no-underline hover:opacity-80">vantacore.net</a>
         {' · '}
+        <a href="/strip" className="text-blood-ruby no-underline hover:opacity-80">Session Stripper</a>
+        {' · '}
         <a href="/security" className="text-blood-ruby no-underline hover:opacity-80">Security & privacy</a>
       </div>
       <div className="font-mono text-[11px] text-muted-steel tracking-[1.5px] uppercase mb-2">

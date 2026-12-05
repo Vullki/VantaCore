@@ -267,6 +267,18 @@ body::after {
   transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
+/* The Session Stripper link joins the bar once there is room for a fourth item. */
+.site-nav-link.site-nav-stripper {
+  display: none;
+  white-space: nowrap;
+}
+
+@media (min-width: 1024px) {
+  .site-nav-link.site-nav-stripper {
+    display: inline-flex;
+  }
+}
+
 .site-nav-link:hover {
   color: var(--silver-white);
   border-color: rgba(112,112,112,0.22);

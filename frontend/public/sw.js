@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vantacore-v4.7.1-vullki';
+const CACHE_NAME = 'vantacore-v4.8.0-stripper';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
