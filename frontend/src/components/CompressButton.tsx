@@ -51,7 +51,7 @@ export function CompressButton() {
     }
 
     const result = engine.process(sourceText)
-    setResult(result, prepared.format)
+    setResult(result, prepared.format, inputText.length)
     addHistory({
       fileName: inputFileName || 'Pasted text',
       compressed: result.compressed,
@@ -71,6 +71,8 @@ export function CompressButton() {
       clustersDetected: result.clustersDetected,
       codeBlocksIntegrityOk: result.codeBlocksIntegrityOk,
       sourceMode: inputMode,
+      sourceFormat: prepared.format,
+      rawInputChars: inputText.length,
     })
   }
 
