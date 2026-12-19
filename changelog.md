@@ -10,7 +10,7 @@
 
 ### Added
 - **Claude Code session reader.** A `.jsonl` session is read by content: user and assistant turns are kept, tool calls become one-line `exec:` entries, tool output is folded, and `system-reminder` and task-notification noise is removed.
-- The site accepts `.jsonl` uploads and pastes. A note under the input reads "Claude Code session detected · N chars in the file, M after reading". The headline "before" figure is the read transcript; the note shows the raw file size.
+- The site accepts `.jsonl` uploads and pastes. The result stats show a note: "Claude Code session detected · N chars in the file, M after reading". The headline "before" figure is the read transcript; the note shows the raw file size.
 - `npm run reader:check` (the reader), `npm run engine:check` (story budget, dictionary, topic names, decision phrasing) and `npm run fact:score` (counts how many facts from a facts file survive in a capsule).
 
 ### Changed
