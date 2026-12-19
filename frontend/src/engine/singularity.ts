@@ -126,6 +126,7 @@ const GENERIC_TOPIC_WORDS = new Set([
   'value', 'args', 'argument', 'arguments', 'tool', 'call', 'exec', 'output',
   'input', 'result', 'results', 'same', 'only', 'still', 'into', 'each',
   'index', 'server', 'main', 'app', 'job', 'jobs', 'origin', 'origins',
+  'right', 'happened', 'example', 'post', 'account', 'work',
   'isolated', 'babe', 'html', 'css', 'json', 'png', 'jpg', 'jpeg', 'svg', 'txt',
 ])
 
@@ -853,7 +854,16 @@ export class Singularity {
 
   private distinctiveTerms(text: string): string[] {
     const counts = new Map<string, number>()
-    const words = text.toLowerCase().replace(/['’]/g, '').match(/[a-z][a-z0-9_-]{2,}/g) ?? []
+    const cleaned = text.replace(/['’]/g, '')
+    // Real subjects: names written with a capital in the middle of a sentence, and file-path stems.
+    // Read before lowercasing; scripts with no capitals (Arabic, Russian...) simply have none and rank by frequency.
+    const subjectHits = new Map<string, number>()
+    const capital = /(?<![.!?:\n]\s)(?<=[\p{L}\p{N},;)]\s)([A-Z][A-Za-z0-9_-]{2,})/gu
+    let hit: RegExpExecArray | null
+    while ((hit = capital.exec(cleaned))) subjectHits.set(hit[1].toLowerCase(), (subjectHits.get(hit[1].toLowerCase()) ?? 0) + 1)
+    const pathStems = new Set<string>()
+    for (const stem of cleaned.matchAll(/(?:^|[\s/\\"'`(])([A-Za-z][A-Za-z0-9_-]{2,})\.[A-Za-z0-9]{1,5}(?=[\s"'`),:;]|$)/gm)) pathStems.add(stem[1].toLowerCase())
+    const words = cleaned.toLowerCase().match(/[a-z][a-z0-9_-]{2,}/g) ?? []
     const minCount = text.length < 4000 ? 1 : 2
     for (const word of words) {
       if (STOP_WORDS.has(word) || this.guillotine.has(word) || GENERIC_TOPIC_WORDS.has(word) || GENERIC_PATH_DIRS.has(word) || CONTINUITY_TERMS.has(word)) continue
@@ -862,6 +872,7 @@ export class Singularity {
     }
     return [...counts.entries()]
       .filter(([, count]) => count >= minCount)
+      .map(([word, count]) => [word, (subjectHits.get(word) ?? 0) >= 2 || pathStems.has(word) ? count * 3 : count] as const)
       .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length || a[0].localeCompare(b[0]))
       .slice(0, MAX_CLUSTERS)
       .map(([word]) => word)

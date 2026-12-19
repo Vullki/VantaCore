@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { classifyForTest, narrativeBudget, NON_CODE_MARKER_FOR_TEST, printUsedEntriesForTest, Singularity } from '../src/engine/singularity.ts'
-import { bodyOutsideDictionary, clusterDetailLines, nonCodeDictionaryChars, printedNonCodeIds, storyChars } from './capsule-helpers.ts'
+import { bodyOutsideDictionary, clusterDetailLines, nonCodeDictionaryChars, printedNonCodeIds, sessionMapOf, storyChars } from './capsule-helpers.ts'
 
 let failures = 0
 const check = (name: string, ok: boolean, detail = ''): void => {
@@ -143,6 +143,14 @@ check('decision phrasing', classifyForTest('Decision: we keep ReportLab.') === '
 check('his call', classifyForTest('His call: not now on connecting X and TikTok.') === 'decisions')
 check('never is a rule', classifyForTest('Never start building before the music is in.') === 'doNot')
 check('tool lines ignored', classifyForTest('exec: Bash git status') === null)
+
+// Topic names come from real subjects, not filler words.
+const fillerMap = sessionMapOf(new Singularity().process(read('fixtures/engine/topics-filler.txt')).compressed).toLowerCase()
+check('topics: session map exists', fillerMap.length > 0, 'no SESSION MAP bullets')
+check('real subjects lead', ['zernio', 'instagram', 'pluckit'].every((t) => fillerMap.includes(t)), fillerMap)
+check('no filler topics', !/\b(right|happened|example|post|account|work)\b/.test(fillerMap), fillerMap)
+const arabicOut = new Singularity().process(read('fixtures/engine/topics-arabic.txt')).compressed
+check('arabic: session map exists (not a pass-through)', arabicOut.includes('## SESSION MAP') && sessionMapOf(arabicOut).split('\n').filter(Boolean).length >= 1)
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`)

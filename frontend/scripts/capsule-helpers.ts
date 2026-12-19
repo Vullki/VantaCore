@@ -125,3 +125,9 @@ export const nonCodeDictionaryChars = (capsule: string): number => {
   }
   return total
 }
+
+/** The bullet lines of the "## SESSION MAP" section ('' when the capsule has none). */
+export const sessionMapOf = (capsule: string): string => {
+  const section = capsule.split('## SESSION MAP')[1]?.split(/\n## /)[0] ?? ''
+  return section.split('\n').filter((line) => line.startsWith('- ')).join('\n')
+}
