@@ -590,6 +590,10 @@ export class Singularity {
     return lines.join('\n')
   }
 
+  printUsedEntriesForTest(output: string, entries: ReferenceEntry[], cap: number): string {
+    return this.printUsedEntries(output, entries, cap)
+  }
+
   private cutEntryText(text: string, limit: number): string {
     if (text.length <= limit) return text
     let cut = text.slice(0, limit).trimEnd()
@@ -599,9 +603,9 @@ export class Singularity {
   }
 
   private stubText(text: string): string {
-    const firstLine = this.cleanPathText(text).split('\n').find((line) => line.trim()) ?? ''
-    const flat = firstLine.replace(/^\s*`{3,}.*$/, '').trim()
-    if (flat.length <= STUB_CHARS && !text.slice(firstLine.length).trim()) return flat
+    const lines = this.cleanPathText(text).split('\n').map((line) => line.trim()).filter((line) => line && !/^`{3,}/.test(line) && !line.startsWith('<<<'))
+    const flat = lines[0] ?? ''
+    if (flat.length <= STUB_CHARS && lines.length <= 1) return flat
     return `${flat.slice(0, STUB_CHARS).trimEnd()} …`
   }
 
@@ -2720,5 +2724,10 @@ export class Singularity {
     return summaries.length ? summaries[summaries.length - 1] : -1
   }
 }
+
+/** Test hook: runs the dictionary printing step on a ready capsule that holds the non-code marker. */
+export const printUsedEntriesForTest = (output: string, entries: ReferenceEntry[], cap: number): string =>
+  new Singularity().printUsedEntriesForTest(output, entries, cap)
+export const NON_CODE_MARKER_FOR_TEST = NON_CODE_ENTRIES_MARKER
 
 export const recoverableCodeBodies = (text: string): string[] => new Singularity().recoverableBodies(text)
