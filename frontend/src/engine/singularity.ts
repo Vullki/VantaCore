@@ -8,6 +8,10 @@ const NARRATIVE_BUDGET_CAP = 60000
 const NARRATIVE_BUDGET_GROWTH = 22
 const CHARS_PER_EXTRA_ITEM = 1500
 
+const NON_CODE_ENTRIES_MARKER = '\u0000non-code-entries\u0000'
+const NON_CODE_ENTRY_CHARS = 1200
+const STUB_CHARS = 160
+
 /** Story room in characters (everything but the dictionary): grows with the square root of the input size. */
 export const narrativeBudget = (inputChars: number): number =>
   Math.min(NARRATIVE_BUDGET_CAP, Math.round(NARRATIVE_BUDGET_FLOOR + NARRATIVE_BUDGET_GROWTH * Math.sqrt(inputChars)))
@@ -365,9 +369,10 @@ export class Singularity {
     lines.push('## REFERENCE DICTIONARY')
     lines.push(codeReport.summary)
     if (fold.entries.length) {
-      for (const entry of fold.entries) {
+      for (const entry of fold.entries.filter((candidate) => candidate.kind === 'CODE')) {
         lines.push(this.renderReferenceEntry(entry))
       }
+      if (fold.entries.some((candidate) => candidate.kind !== 'CODE')) lines.push(NON_CODE_ENTRIES_MARKER)
     } else if (!codeReport.stored.length) {
       lines.push('- no repeated command/prompt/code blocks met folding thresholds')
     }
@@ -433,7 +438,7 @@ export class Singularity {
     }
 
     return {
-      output: this.capNarrative(lines.join('\n'), budget),
+      output: this.printUsedEntries(this.capNarrative(lines.join('\n'), budget), fold.entries, Math.round(budget / 2)),
       clustersDetected: Math.max(clusters.length, 1),
       codeBlocks: {
         input: codeReport.input,
@@ -552,6 +557,52 @@ export class Singularity {
 
   private sortedVariants(entry: ReferenceEntry): string[] {
     return [...entry.variants].sort((a, b) => b.length - a.length)
+  }
+
+  /**
+   * Fills the marker left in the dictionary with the CMD/PROMPT entries the finished story still uses:
+   * unreferenced ones are dropped, each is cut to NON_CODE_ENTRY_CHARS, and the lowest-ranked shrink to
+   * one-line stubs until the total fits the cap. Stubs win over the cap: a reference never dangles.
+   */
+  private printUsedEntries(output: string, entries: ReferenceEntry[], cap: number): string {
+    const lines = output.split('\n')
+    const fenced = this.linesInsideFence(lines)
+    const markerIndex = lines.findIndex((line, index) => !fenced[index] && line === NON_CODE_ENTRIES_MARKER)
+    if (markerIndex < 0) return output
+
+    const dictStart = lines.findIndex((line, index) => !fenced[index] && line.startsWith('## REFERENCE DICTIONARY'))
+    const dictEnd = (() => {
+      const next = lines.findIndex((line, index) => index > dictStart && !fenced[index] && line.startsWith('## ['))
+      return next < 0 ? lines.length : next
+    })()
+    const body = lines.filter((_, index) => index < dictStart || index >= dictEnd).join('\n')
+
+    const used = entries.filter((entry) => entry.kind !== 'CODE' && body.includes(`[${entry.id}]`))
+    const rendered = used.map((entry) => this.renderReferenceEntry({ ...entry, text: this.cutEntryText(entry.text, NON_CODE_ENTRY_CHARS) }))
+    let total = rendered.reduce((sum, text) => sum + text.length + 1, 0)
+    for (let index = used.length - 1; index >= 0 && total > cap; index -= 1) {
+      const stub = `[${used[index].id} repeated ${used[index].count}x]: ${this.stubText(used[index].text)}`
+      total += stub.length - rendered[index].length
+      rendered[index] = stub
+    }
+
+    lines.splice(markerIndex, 1, ...rendered)
+    return lines.join('\n')
+  }
+
+  private cutEntryText(text: string, limit: number): string {
+    if (text.length <= limit) return text
+    let cut = text.slice(0, limit).trimEnd()
+    const fenceLines = cut.split('\n').filter((line) => /^\s*`{3,}/.test(line)).length
+    if (fenceLines % 2 === 1) cut += '\n```'
+    return `${cut} …`
+  }
+
+  private stubText(text: string): string {
+    const firstLine = this.cleanPathText(text).split('\n').find((line) => line.trim()) ?? ''
+    const flat = firstLine.replace(/^\s*`{3,}.*$/, '').trim()
+    if (flat.length <= STUB_CHARS && !text.slice(firstLine.length).trim()) return flat
+    return `${flat.slice(0, STUB_CHARS).trimEnd()} …`
   }
 
   private renderReferenceEntry(entry: ReferenceEntry): string {

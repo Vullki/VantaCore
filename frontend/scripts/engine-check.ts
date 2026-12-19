@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { narrativeBudget, Singularity } from '../src/engine/singularity.ts'
-import { clusterDetailLines, storyChars } from './capsule-helpers.ts'
+import { bodyOutsideDictionary, clusterDetailLines, nonCodeDictionaryChars, printedNonCodeIds, storyChars } from './capsule-helpers.ts'
 
 let failures = 0
 const check = (name: string, ok: boolean, detail = ''): void => {
@@ -46,6 +46,23 @@ const detail = clusterDetailLines(mid)
 check('clusters keep detail', detail >= 12, `${detail} cluster detail lines, want >= 12`)
 const kept = doNotRules.filter((rule) => mid.includes(rule)).length
 check('rules survive', kept >= 10, `${kept} of ${doNotRules.length} rules in the capsule, want >= 10`)
+
+// Dictionary keeps only what the capsule uses.
+const dictInput = read('fixtures/engine/dictionary-unreferenced.txt')
+const dict = new Singularity().process(dictInput).compressed
+const dictBody = bodyOutsideDictionary(dict)
+check('no unreferenced entries', printedNonCodeIds(dict).every((id) => dictBody.includes(`[${id}]`)), `printed ${printedNonCodeIds(dict).join(', ')}`)
+const half = Math.round(narrativeBudget(dictInput.length) / 2)
+check('dictionary within half the budget', nonCodeDictionaryChars(dict) <= half, `${nonCodeDictionaryChars(dict)} > ${half}`)
+check('code still stored', /code blocks: \d+ in input/.test(dict) && /\[CODE-0\d repeated \d+x\]/.test(dict))
+
+const danglingIds = (capsule: string): string[] => {
+  const printed = new Set(printedNonCodeIds(capsule))
+  const used = bodyOutsideDictionary(capsule).match(/\[(?:CMD|PROMPT)-\d+\]/g) ?? []
+  return [...new Set(used.map((ref) => ref.slice(1, -1)))].filter((id) => !printed.has(id))
+}
+check('no dangling references (dictionary fixture)', danglingIds(dict).length === 0, danglingIds(dict).join(', '))
+check('no dangling references (budget-mid)', danglingIds(mid).length === 0, danglingIds(mid).join(', '))
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`)
