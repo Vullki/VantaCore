@@ -14,7 +14,7 @@ const DETECT_HITS = 3
 const TARGET_KEYS = ['description', 'file_path', 'command', 'pattern', 'url', 'query', 'skill']
 const TARGET_CHARS = 140
 const SUMMARY_CHARS = 200
-const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g
+const REMINDER = /<(system-reminder|task-notification)[^>]*>[\s\S]*?<\/\1>/g
 
 type Json = Record<string, unknown>
 
@@ -129,10 +129,9 @@ export const claudeCodeJsonlToTranscript = (text: string): { transcript: string;
       const attachment = entry.attachment
       if (!isObject(attachment) || attachment.type !== 'queued_command' || attachment.humanTurn !== true) continue
       const { text: body, images } = humanText(attachment.prompt)
-      if (/^\s*<task-notification[\s>]/.test(body)) continue
       const message = withImages(body, images)
       if (!message) continue
-      queued.add(body)
+      if (body) queued.add(body)
       turn('user').push({ text: message })
       continue
     }
@@ -141,6 +140,7 @@ export const claudeCodeJsonlToTranscript = (text: string): { transcript: string;
     const content = entry.message.content
 
     if (entry.type === 'assistant') {
+      queued.clear() // a re-delivery only arrives before the agent's next turn
       if (!Array.isArray(content)) continue
       for (const block of content) {
         if (!isObject(block)) continue
@@ -170,7 +170,7 @@ export const claudeCodeJsonlToTranscript = (text: string): { transcript: string;
     }
 
     const { text: body, images } = humanText(content)
-    if (queued.delete(body)) continue
+    if (body && queued.delete(body)) continue
     const message = withImages(body, images)
     if (message) turn('user').push({ text: message })
   }
