@@ -3,7 +3,18 @@ import type { CompressionResult } from './types'
 const TOKEN_ESTIMATION_METHOD = 'approximate: ceil(characters / 4)'
 const MAX_CLUSTERS = 6
 const MAX_DETAIL_SNIPPETS_PER_CLUSTER = 32
-const NARRATIVE_BUDGET = 6400
+const NARRATIVE_BUDGET_FLOOR = 6400
+const NARRATIVE_BUDGET_CAP = 60000
+const NARRATIVE_BUDGET_GROWTH = 22
+const CHARS_PER_EXTRA_ITEM = 1500
+
+/** Story room in characters (everything but the dictionary): grows with the square root of the input size. */
+export const narrativeBudget = (inputChars: number): number =>
+  Math.min(NARRATIVE_BUDGET_CAP, Math.round(NARRATIVE_BUDGET_FLOOR + NARRATIVE_BUDGET_GROWTH * Math.sqrt(inputChars)))
+
+/** A fixed list size grown with the budget: one more item per 1500 chars of extra room, at most three times the base. */
+export const scaleCount = (base: number, budget: number): number =>
+  Math.min(base * 3, base + Math.floor((budget - NARRATIVE_BUDGET_FLOOR) / CHARS_PER_EXTRA_ITEM))
 
 type ReferenceKind = 'CMD' | 'PROMPT' | 'CODE'
 
@@ -254,7 +265,7 @@ export class Singularity {
     const source = this.stripExportChrome(text)
     const redacted = this.redactSecrets(source)
     const fold = this.foldRepeatedBlocks(redacted)
-    const capsule = this.renderMemoryCapsule(redacted, fold)
+    const capsule = this.renderMemoryCapsule(redacted, fold, narrativeBudget(originalChars))
     let compressed = this.demoteForeignHeadings(this.stripExportHeadings(capsule.output)).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
     if (originalChars <= 4000 && compressed.length > originalChars) {
       compressed = redacted.length <= originalChars ? redacted : redacted.slice(0, originalChars)
@@ -284,7 +295,7 @@ export class Singularity {
     }
   }
 
-  private renderMemoryCapsule(originalText: string, fold: FoldResult): {
+  private renderMemoryCapsule(originalText: string, fold: FoldResult, budget: number): {
     output: string
     clustersDetected: number
     codeBlocks: { input: number; kept: number; folded: number; dropped: number }
@@ -292,7 +303,7 @@ export class Singularity {
     const segments = this.makeSegments(originalText)
     const topics = this.detectTopics(originalText)
     const topicScores = this.detectTopicScores(segments, topics)
-    const evidence = this.extractEvidence(segments)
+    const evidence = this.extractEvidence(segments, budget)
     const clusters = this.buildClusters(segments, topicScores, topics)
     const lines: string[] = []
 
@@ -316,36 +327,38 @@ export class Singularity {
     for (const line of stopPoint) {
       if (line.startsWith('- ')) used.add(this.detailSignature(line))
     }
-    const completed = this.freshLines(evidence.completed, 4, used)
-    const verified = this.freshLines(evidence.verified, 4, used)
-    const pending = this.freshLines(evidence.pending, 4, used)
-    const next = this.freshLines(evidence.next, 4, used)
-    const openLoops = this.freshLines([...evidence.pending, ...evidence.next], 6, used)
-    const doNot = this.freshLines(evidence.doNot, 6, used)
-    const decisions = this.freshLines(evidence.decisions, 6, used)
-    const artifacts = this.freshLines(evidence.artifacts, 6, used)
+    const stateCount = scaleCount(4, budget)
+    const listCount = scaleCount(6, budget)
+    const completed = this.freshLines(evidence.completed, stateCount, used)
+    const verified = this.freshLines(evidence.verified, stateCount, used)
+    const pending = this.freshLines(evidence.pending, stateCount, used)
+    const next = this.freshLines(evidence.next, stateCount, used)
+    const openLoops = this.freshLines([...evidence.pending, ...evidence.next], listCount, used)
+    const doNot = this.freshLines(evidence.doNot, listCount, used)
+    const decisions = this.freshLines(evidence.decisions, listCount, used)
+    const artifacts = this.freshLines(evidence.artifacts, listCount, used)
 
     lines.push('## CURRENT FINAL STATE')
-    lines.push(...this.renderStateGroup('completed', completed))
-    lines.push(...this.renderStateGroup('verified', verified))
-    lines.push(...this.renderStateGroup('pending', pending))
-    lines.push(...this.renderStateGroup('next likely step', next))
+    lines.push(...this.renderStateGroup('completed', completed, stateCount))
+    lines.push(...this.renderStateGroup('verified', verified, stateCount))
+    lines.push(...this.renderStateGroup('pending', pending, stateCount))
+    lines.push(...this.renderStateGroup('next likely step', next, stateCount))
     lines.push('')
 
     lines.push('## OPEN LOOPS / NEXT ACTIONS')
-    lines.push(...this.renderBulletList(openLoops, 'none clearly detected; continue from final-known-state cluster and re-check latest artifacts'))
+    lines.push(...this.renderBulletList(openLoops, 'none clearly detected; continue from final-known-state cluster and re-check latest artifacts', listCount))
     lines.push('')
 
     lines.push('## DO NOT REPEAT / DO NOT CHANGE')
-    lines.push(...this.renderBulletList(doNot, 'no explicit do-not-change instruction detected'))
+    lines.push(...this.renderBulletList(doNot, 'no explicit do-not-change instruction detected', listCount))
     lines.push('')
 
     lines.push('## DECISION LOG')
-    lines.push(...this.renderBulletList(decisions, 'no explicit decision statements detected'))
+    lines.push(...this.renderBulletList(decisions, 'no explicit decision statements detected', listCount))
     lines.push('')
 
     lines.push('## KEY COMMANDS / FILES / ARTIFACTS')
-    lines.push(...this.renderBulletList(artifacts, 'no commands/files/domains detected'))
+    lines.push(...this.renderBulletList(artifacts, 'no commands/files/domains detected', listCount))
     lines.push('')
 
     const codeReport = this.codeBlockReport(originalText, fold)
@@ -370,13 +383,17 @@ export class Singularity {
     }
     lines.push('')
 
+    const actionCount = scaleCount(4, budget)
+    const decisionCount = scaleCount(3, budget)
+    const loopCount = scaleCount(4, budget)
+    const fileCount = scaleCount(5, budget)
     for (const [clusterIndex, cluster] of clusters.entries()) {
       const clusterId = `CLUSTER-${String(clusterIndex + 1).padStart(2, '0')}`
-      const clusterEvidence = this.extractEvidence(cluster.segments)
-      const actions = this.freshLines(clusterEvidence.completed, 4, used)
-      const clusterDecisions = this.freshLines(clusterEvidence.decisions, 3, used)
-      const clusterLoops = this.freshLines(clusterEvidence.pending, 4, used)
-      const clusterFiles = this.freshLines(clusterEvidence.artifacts, 5, used)
+      const clusterEvidence = this.extractEvidence(cluster.segments, budget)
+      const actions = this.freshLines(clusterEvidence.completed, actionCount, used)
+      const clusterDecisions = this.freshLines(clusterEvidence.decisions, decisionCount, used)
+      const clusterLoops = this.freshLines(clusterEvidence.pending, loopCount, used)
+      const clusterFiles = this.freshLines(clusterEvidence.artifacts, fileCount, used)
       const detail = this.freshLines(
         this.selectDetailSegments(cluster.segments)
           .map((segment) => this.renderDetailSnippet(segment, fold.entries))
@@ -388,13 +405,13 @@ export class Singularity {
       lines.push(`## [${clusterId}: ${cluster.label}]`)
       lines.push(`summary: ${this.clusterSummary(cluster, clusterEvidence)}`)
       lines.push('key actions:')
-      lines.push(...this.renderBulletList(actions, 'no completed action isolated in this cluster', 4))
+      lines.push(...this.renderBulletList(actions, 'no completed action isolated in this cluster', actionCount))
       lines.push('decisions:')
-      lines.push(...this.renderBulletList(clusterDecisions, 'none isolated', 3))
+      lines.push(...this.renderBulletList(clusterDecisions, 'none isolated', decisionCount))
       lines.push('open loops:')
-      lines.push(...this.renderBulletList(clusterLoops, 'none isolated', 4))
+      lines.push(...this.renderBulletList(clusterLoops, 'none isolated', loopCount))
       lines.push('important commands/files:')
-      lines.push(...this.renderBulletList(clusterFiles, 'none isolated', 5))
+      lines.push(...this.renderBulletList(clusterFiles, 'none isolated', fileCount))
       lines.push('compressed detail stream:')
       lines.push(...(detail.length ? detail : ['- no high-signal detail lines isolated']))
       lines.push('')
@@ -416,7 +433,7 @@ export class Singularity {
     }
 
     return {
-      output: this.capNarrative(lines.join('\n')),
+      output: this.capNarrative(lines.join('\n'), budget),
       clustersDetected: Math.max(clusters.length, 1),
       codeBlocks: {
         input: codeReport.input,
@@ -881,7 +898,7 @@ export class Singularity {
     return best
   }
 
-  private extractEvidence(segments: Segment[]): Evidence {
+  private extractEvidence(segments: Segment[], budget: number): Evidence {
     const completed: string[] = []
     const verified: string[] = []
     const pending: string[] = []
@@ -914,13 +931,13 @@ export class Singularity {
     }
 
     return {
-      completed: this.uniquePriority(this.sortEvidenceByTimeline(completed), 7),
-      verified: this.uniquePriority(this.sortEvidenceByTimeline(verified), 7),
-      pending: this.uniquePriority(this.sortEvidenceByTimeline(pending), 9),
-      next: this.uniquePriority(this.sortEvidenceByTimeline(next), 5),
-      doNot: this.uniquePriority(this.sortEvidenceByTimeline(doNot), 7),
-      decisions: this.uniquePriority(this.sortEvidenceByTimeline(decisions), 7),
-      artifacts: this.uniquePriority(artifacts, 14),
+      completed: this.uniquePriority(this.sortEvidenceByTimeline(completed), scaleCount(7, budget)),
+      verified: this.uniquePriority(this.sortEvidenceByTimeline(verified), scaleCount(7, budget)),
+      pending: this.uniquePriority(this.sortEvidenceByTimeline(pending), scaleCount(9, budget)),
+      next: this.uniquePriority(this.sortEvidenceByTimeline(next), scaleCount(5, budget)),
+      doNot: this.uniquePriority(this.sortEvidenceByTimeline(doNot), scaleCount(7, budget)),
+      decisions: this.uniquePriority(this.sortEvidenceByTimeline(decisions), scaleCount(7, budget)),
+      artifacts: this.uniquePriority(artifacts, scaleCount(14, budget)),
     }
   }
 
@@ -1193,12 +1210,12 @@ export class Singularity {
     return this.uniquePriority(artifacts.map((item) => item.trim()).filter(Boolean), 10)
   }
 
-  private renderStateGroup(label: string, items: string[]): string[] {
+  private renderStateGroup(label: string, items: string[], limit: number): string[] {
     if (!items.length) return [`${label}: not clearly detected`]
-    return [`${label}:`, ...items.slice(0, 4).map((item) => `- ${item}`)]
+    return [`${label}:`, ...items.slice(0, limit).map((item) => `- ${item}`)]
   }
 
-  private renderBulletList(items: string[], fallback: string, limit = 6): string[] {
+  private renderBulletList(items: string[], fallback: string, limit: number): string[] {
     if (!items.length) return [fallback]
     return items.slice(0, limit).map((item) => `- ${item}`)
   }
@@ -2582,7 +2599,7 @@ export class Singularity {
     }).join('\n')
   }
 
-  private capNarrative(output: string): string {
+  private capNarrative(output: string, budget: number): string {
     const lines = output.split('\n')
     const fenced = this.linesInsideFence(lines)
     const dictStart = lines.findIndex((line, index) => !fenced[index] && line.startsWith('## REFERENCE DICTIONARY'))
@@ -2604,7 +2621,7 @@ export class Singularity {
     }
 
     let guard = 0
-    while (narrativeLength() > NARRATIVE_BUDGET && guard < 5000) {
+    while (narrativeLength() > budget && guard < 5000) {
       const index = this.lowestBudgetLine(lines, clusterStart, fenced)
       if (index < 0) break
       lines.splice(index, 1)
