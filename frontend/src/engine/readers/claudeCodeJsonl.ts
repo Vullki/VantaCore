@@ -1,0 +1,182 @@
+// Reads a Claude Code session (~/.claude/projects/<slug>/<id>.jsonl) and writes the
+// plain "User:" / "Assistant:" transcript the engine understands. Line by line, never throws.
+
+export interface ClaudeCodeStats {
+  userTurns: number
+  assistantTurns: number
+  toolCalls: number
+  skippedLines: number
+}
+
+const KINDS = new Set(['user', 'assistant', 'attachment'])
+const DETECT_LINES = 50
+const DETECT_HITS = 3
+const TARGET_KEYS = ['description', 'file_path', 'command', 'pattern', 'url', 'query', 'skill']
+const TARGET_CHARS = 140
+const SUMMARY_CHARS = 200
+const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g
+
+type Json = Record<string, unknown>
+
+const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const parseLine = (line: string): Json | undefined => {
+  try {
+    const value: unknown = JSON.parse(line)
+    return isObject(value) ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function* lines(text: string): Generator<string> {
+  let start = 0
+  while (start <= text.length) {
+    let end = text.indexOf('\n', start)
+    if (end < 0) end = text.length
+    const line = text.slice(start, end).trim()
+    if (line) yield line
+    start = end + 1
+  }
+}
+
+export const isClaudeCodeJsonl = (text: string): boolean => {
+  let seen = 0
+  let hits = 0
+  for (const line of lines(text)) {
+    if (!line.startsWith('{')) { seen += 1 } else {
+      seen += 1
+      const entry = parseLine(line)
+      if (entry && typeof entry.type === 'string' && KINDS.has(entry.type) && 'sessionId' in entry) hits += 1
+    }
+    if (hits >= DETECT_HITS) return true
+    if (seen >= DETECT_LINES) break
+  }
+  return false
+}
+
+const squash = (text: string, limit: number): string => {
+  const flat = text.replace(/\s+/g, ' ').trim()
+  return flat.length <= limit ? flat : `${flat.slice(0, limit)} …`
+}
+
+const screenshots = (count: number): string => `[${count} screenshot${count === 1 ? '' : 's'}]`
+
+const humanText = (content: unknown): { text: string; images: number } => {
+  if (typeof content === 'string') return { text: content.replace(REMINDER, '').trim(), images: 0 }
+  const texts: string[] = []
+  let images = 0
+  if (Array.isArray(content)) {
+    for (const block of content) {
+      if (!isObject(block)) continue
+      if (block.type === 'text' && typeof block.text === 'string') texts.push(block.text)
+      else if (block.type === 'image') images += 1
+    }
+  }
+  return { text: texts.join('\n').replace(REMINDER, '').trim(), images }
+}
+
+const withImages = (text: string, images: number): string => (images ? (text ? `${text}\n` : '') + screenshots(images) : text)
+
+const toolTarget = (input: unknown): string => {
+  if (!isObject(input)) return ''
+  for (const key of TARGET_KEYS) {
+    const value = input[key]
+    if (typeof value === 'string' && value.trim()) return squash(value, TARGET_CHARS)
+  }
+  return ''
+}
+
+const resultSummary = (block: Json): string => {
+  const parts: string[] = []
+  let images = 0
+  if (typeof block.content === 'string') parts.push(block.content)
+  else if (Array.isArray(block.content)) {
+    for (const item of block.content) {
+      if (!isObject(item)) continue
+      if (item.type === 'image') images += 1
+      else if (item.type === 'text' && typeof item.text === 'string') parts.push(item.text)
+    }
+  }
+  const text = squash(parts.join(' '), SUMMARY_CHARS)
+  return images ? `${screenshots(images)} ${text}`.trim() : text
+}
+
+interface Part { text: string; toolId?: string; toolName?: string }
+interface Turn { role: 'user' | 'assistant'; parts: Part[] }
+
+export const claudeCodeJsonlToTranscript = (text: string): { transcript: string; stats: ClaudeCodeStats } => {
+  const turns: Turn[] = []
+  const stats: ClaudeCodeStats = { userTurns: 0, assistantTurns: 0, toolCalls: 0, skippedLines: 0 }
+  const queued = new Set<string>()
+  const openCalls = new Map<string, Part>()
+
+  const turn = (role: Turn['role']): Part[] => {
+    const last = turns[turns.length - 1]
+    if (last?.role === role) return last.parts
+    turns.push({ role, parts: [] })
+    if (role === 'user') stats.userTurns += 1
+    else stats.assistantTurns += 1
+    return turns[turns.length - 1].parts
+  }
+
+  for (const line of lines(text)) {
+    const entry = parseLine(line)
+    if (!entry) { stats.skippedLines += 1; continue }
+    if (entry.isSidechain === true || entry.isCompactSummary === true || entry.isMeta === true) continue
+
+    if (entry.type === 'attachment') {
+      const attachment = entry.attachment
+      if (!isObject(attachment) || attachment.type !== 'queued_command' || attachment.humanTurn !== true) continue
+      const { text: body, images } = humanText(attachment.prompt)
+      if (/^\s*<task-notification[\s>]/.test(body)) continue
+      const message = withImages(body, images)
+      if (!message) continue
+      queued.add(body)
+      turn('user').push({ text: message })
+      continue
+    }
+
+    if ((entry.type !== 'user' && entry.type !== 'assistant') || !isObject(entry.message)) continue
+    const content = entry.message.content
+
+    if (entry.type === 'assistant') {
+      if (!Array.isArray(content)) continue
+      for (const block of content) {
+        if (!isObject(block)) continue
+        if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
+          turn('assistant').push({ text: block.text.trim() })
+        } else if (block.type === 'tool_use') {
+          const name = typeof block.name === 'string' ? block.name : 'tool'
+          const target = toolTarget(block.input)
+          const part: Part = { text: `exec: ${name}${target ? ` ${target}` : ''}`, toolName: name }
+          if (typeof block.id === 'string') { part.toolId = block.id; openCalls.set(block.id, part) }
+          turn('assistant').push(part)
+          stats.toolCalls += 1
+        }
+      }
+      continue
+    }
+
+    const results = Array.isArray(content) ? content.filter((block): block is Json => isObject(block) && block.type === 'tool_result') : []
+    if (results.length) {
+      for (const block of results) {
+        const id = typeof block.tool_use_id === 'string' ? block.tool_use_id : ''
+        const call = openCalls.get(id)
+        const json = JSON.stringify({ ok: block.is_error !== true, tool: call?.toolName ?? 'tool', summary: resultSummary(block) })
+        if (call) { call.text += `\n${json}`; openCalls.delete(id) } else turn('assistant').push({ text: json })
+      }
+      continue
+    }
+
+    const { text: body, images } = humanText(content)
+    if (queued.delete(body)) continue
+    const message = withImages(body, images)
+    if (message) turn('user').push({ text: message })
+  }
+
+  const transcript = turns
+    .map(({ role, parts }) => `${role === 'user' ? 'User' : 'Assistant'}:\n${parts.map((part) => part.text).join('\n\n')}`)
+    .join('\n\n')
+  return { transcript, stats }
+}

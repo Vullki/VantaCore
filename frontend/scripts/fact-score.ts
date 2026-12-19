@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { Singularity } from '../src/engine/singularity.ts'
+import { prepareInput } from '../src/engine/prepareInput.ts'
 
 interface Fact {
   id: number
@@ -53,8 +54,8 @@ const matchers = facts.map((fact) => {
 
 const input = await readText(inputPath, 'input')
 
-// Task 2 swaps this line for prepareInput(input).
-const prepared = input
+
+const prepared = prepareInput(input).text
 const capsule = new Singularity().process(prepared).compressed
 if (outPath) {
   try {
