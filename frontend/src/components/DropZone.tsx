@@ -2,7 +2,7 @@ import { useCallback, useState, useRef } from 'react'
 import { Upload, X } from 'lucide-react'
 import { useCompressionStore } from '../stores/compressionStore'
 
-const ACCEPTED_TYPES = ['.txt', '.md', '.json', '.csv', '.log']
+const ACCEPTED_TYPES = ['.txt', '.md', '.json', '.jsonl', '.csv', '.log']
 
 export function DropZone() {
   const [isHovering, setIsHovering] = useState(false)
@@ -188,7 +188,7 @@ export function DropZone() {
           Drag and drop files here
         </div>
         <div className="font-crimson text-[15px] text-muted-steel relative z-[2]">
-          Supports .txt, .md, .json, .csv, .log
+          Supports .txt, .md, .json, .jsonl, .csv, .log
         </div>
         <button
           className="font-orbitron text-[11px] font-semibold tracking-[2px] uppercase text-silver-white cursor-pointer relative z-[2]"

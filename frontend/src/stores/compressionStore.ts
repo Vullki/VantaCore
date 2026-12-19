@@ -41,8 +41,10 @@ interface CompressionStore {
   isCompressing: boolean
   hasResult: boolean
   result: CompressionResult | null
+  /** Set when the last input was recognised as a Claude Code session (shown in the result stats). */
+  sourceFormat: 'claude-code-jsonl' | 'text'
   setCompressing: (state: boolean) => void
-  setResult: (result: CompressionResult) => void
+  setResult: (result: CompressionResult, sourceFormat?: 'claude-code-jsonl' | 'text') => void
   restoreImportedCapsule: (fileName: string, result: CompressionResult) => void
   reset: () => void
 
@@ -144,15 +146,17 @@ export const useCompressionStore = create<CompressionStore>((set, get) => ({
   isCompressing: false,
   hasResult: false,
   result: null,
+  sourceFormat: 'text',
   setCompressing: (state) => set({ isCompressing: state }),
-  setResult: (result) => set({ result, hasResult: true, isCompressing: false }),
+  setResult: (result, sourceFormat = 'text') => set({ result, sourceFormat, hasResult: true, isCompressing: false }),
   restoreImportedCapsule: (fileName, result) => set({
     inputFileName: fileName || 'Imported capsule',
     result,
+    sourceFormat: 'text',
     hasResult: true,
     isCompressing: false,
   }),
-  reset: () => set({ inputText: '', inputFileName: '', hasResult: false, result: null }),
+  reset: () => set({ inputText: '', inputFileName: '', hasResult: false, result: null, sourceFormat: 'text' }),
 
   dailyUsageDate: initialUsage.date,
   dailyCompressionsUsed: initialUsage.used,

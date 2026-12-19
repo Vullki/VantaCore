@@ -3,6 +3,7 @@ import { FREE_DAILY_COMPRESSION_LIMIT, useCompressionStore } from '../stores/com
 import { Singularity } from '../engine/singularity'
 import { preprocessAgentTranscript } from '../utils/agentTranscript'
 import { prependProfileHeader } from '../utils/compressionProfiles'
+import { prepareInput } from '../engine/prepareInput'
 
 const engine = new Singularity()
 
@@ -37,15 +38,20 @@ export function CompressButton() {
     await new Promise(r => setTimeout(r, 300))
 
     // Route through preprocessor when in agent-transcript mode or add lightweight header for new profiles
-    let sourceText = inputText
-    if (inputMode === 'agent-transcript') {
-      sourceText = preprocessAgentTranscript(inputText).cleanedText
-    } else if (inputMode !== 'memory-capsule') {
-      sourceText = prependProfileHeader(inputText, inputMode)
+    // A Claude Code session (JSONL) is read into a transcript first; the reader already did the
+    // mode routing's job, so it goes straight to the engine in every mode.
+    const prepared = prepareInput(inputText)
+    let sourceText = prepared.text
+    if (prepared.format !== 'claude-code-jsonl') {
+      if (inputMode === 'agent-transcript') {
+        sourceText = preprocessAgentTranscript(inputText).cleanedText
+      } else if (inputMode !== 'memory-capsule') {
+        sourceText = prependProfileHeader(inputText, inputMode)
+      }
     }
 
     const result = engine.process(sourceText)
-    setResult(result)
+    setResult(result, prepared.format)
     addHistory({
       fileName: inputFileName || 'Pasted text',
       compressed: result.compressed,

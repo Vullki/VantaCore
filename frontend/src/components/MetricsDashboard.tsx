@@ -3,7 +3,7 @@ import { Zap, Lock } from 'lucide-react'
 import { useCompressionStore } from '../stores/compressionStore'
 
 export function MetricsDashboard() {
-  const { result, hasResult } = useCompressionStore()
+  const { result, hasResult, sourceFormat } = useCompressionStore()
   if (!hasResult || !result) return null
 
   const {
@@ -73,6 +73,10 @@ export function MetricsDashboard() {
           {reductionPercent}%
         </div>
       </div>
+
+      {sourceFormat === 'claude-code-jsonl' && (
+        <div className="font-mono text-[12px] text-obsidian-silver text-center mb-4">Claude Code session detected</div>
+      )}
 
       {/* Footer */}
       <div className="flex justify-center gap-8 flex-wrap">
