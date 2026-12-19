@@ -155,8 +155,8 @@ const COMPLETED_PATTERN = /\b(completed?|done|fixed|already fixed|implemented|ad
 const VERIFIED_PATTERN = /\b(verified|validated|tested|passed|confirmed|build succeeded|build passed|checks passed|works|live|screenshot|previewed)\b/i
 const PENDING_PATTERN = /\b(pending|open loop|todo|needs?|next|remaining|still|blocker|blocked|failed|error|waiting|review required|not done|must)\b/i
 const NEXT_PATTERN = /\b(next|continue|follow up|remaining|should now|likely step|where to continue|resume)\b/i
-const DO_NOT_PATTERN = /\b(do not|don't|dont|avoid|leave|preserve|keep same|same layout|same color|do not redesign|do not touch|do not repeat|without changing|no redesign)\b/i
-const DECISION_PATTERN = /\b(decided|decision|chose|selected|agreed|accepted|rejected|switched|kept|keep|will use|direction|scope)\b/i
+const DO_NOT_PATTERN = /(?:\b(?:do not|don't|dont|keep same|same layout|same color|do not redesign|do not touch|do not repeat|without changing|no redesign)\b|(?:^|[:;.!?\-–—]\s*|\b(?:we|you|i|must|should|will|to)\s+)never\b)/i
+const DECISION_PATTERN = /\b(decided|decision|chose|agreed|rejected|switched|will use|we(?:'ll| will)? keep|going with|(?:my|his|her|their|your) call)\b/i
 const SIGNAL_PATTERN = /\b(user wants|agent should|already fixed|verified|pending|next|blocked|passed|failed|commit|pushed|deployed|do not|todo|remaining|open loop)\b/i
 
 const COMMAND_PATTERN = /^(?:PS\s+[A-Z]:\\.*?>\s*)?(?:\$|>)?\s*(?:git|rg|npm|pnpm|yarn|node|npx|powershell|pwsh|curl|wrangler|vercel|python|py|tsc|vite|gh|cat|ls|dir|Get-ChildItem|Select-String|Start-Process|netstat|tasklist|taskkill|code)(?!\.)\b/i
@@ -2057,7 +2057,8 @@ export class Singularity {
       .filter((sentence) => sentence.length >= 12 && this.hasWorkSignal(sentence) && !/\bresult:\s*[[{]/i.test(sentence))
   }
 
-  private classifyEvidence(sentence: string): 'completed' | 'verified' | 'pending' | 'next' | 'doNot' | 'decisions' | null {
+  classifyEvidence(sentence: string): 'completed' | 'verified' | 'pending' | 'next' | 'doNot' | 'decisions' | null {
+    if (/^\s*exec:/i.test(sentence) || /^\s*\{/.test(sentence)) return null
     if (DO_NOT_PATTERN.test(sentence)) return 'doNot'
     if (DECISION_PATTERN.test(sentence)) return 'decisions'
     if (NEXT_PATTERN.test(sentence)) return 'next'
@@ -2726,6 +2727,9 @@ export class Singularity {
 }
 
 /** Test hook: runs the dictionary printing step on a ready capsule that holds the non-code marker. */
+export const classifyForTest = (sentence: string): ReturnType<Singularity['classifyEvidence']> =>
+  new Singularity().classifyEvidence(sentence)
+
 export const printUsedEntriesForTest = (output: string, entries: ReferenceEntry[], cap: number): string =>
   new Singularity().printUsedEntriesForTest(output, entries, cap)
 export const NON_CODE_MARKER_FOR_TEST = NON_CODE_ENTRIES_MARKER

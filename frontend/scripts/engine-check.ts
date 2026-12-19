@@ -6,7 +6,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { narrativeBudget, NON_CODE_MARKER_FOR_TEST, printUsedEntriesForTest, Singularity } from '../src/engine/singularity.ts'
+import { classifyForTest, narrativeBudget, NON_CODE_MARKER_FOR_TEST, printUsedEntriesForTest, Singularity } from '../src/engine/singularity.ts'
 import { bodyOutsideDictionary, clusterDetailLines, nonCodeDictionaryChars, printedNonCodeIds, storyChars } from './capsule-helpers.ts'
 
 let failures = 0
@@ -136,6 +136,13 @@ check('printing: stubs win over the cap (no dangling ref)', printedNonCodeIds(ov
 const fenceStub = print(['CMD-03'], [entry('CMD-03', '```bash\nnpm run build --workspace quayside\n```')], 1)
 const fenceLine = fenceStub.split('\n').find((line) => line.startsWith('[CMD-03 repeated')) ?? ''
 check('printing: stub skips a bare fence line', /^\[CMD-03 repeated 4x\]: npm run build/.test(fenceLine), fenceLine)
+
+check('kept is not a decision', classifyForTest('The WAVs are kept here and left out of git.') === null)
+check('scope alone is not a decision', classifyForTest('With no flag, the command saves to local scope.') === null)
+check('decision phrasing', classifyForTest('Decision: we keep ReportLab.') === 'decisions')
+check('his call', classifyForTest('His call: not now on connecting X and TikTok.') === 'decisions')
+check('never is a rule', classifyForTest('Never start building before the music is in.') === 'doNot')
+check('tool lines ignored', classifyForTest('exec: Bash git status') === null)
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`)
