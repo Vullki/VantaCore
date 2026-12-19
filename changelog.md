@@ -2,6 +2,35 @@
 
 ---
 
+## [4.9.0] -- 2026-12-19 -- LONG SESSIONS, READ BY CONTENT
+> *Claude Code session files load directly, and the capsule's story grows with the session instead of staying one size.*
+
+### Status
+- Committed on `feat/claude-sessions-continuity`. Not merged into `main`, not deployed: vantacore.net still serves 4.8.0.
+
+### Added
+- **Claude Code session reader.** A `.jsonl` session is read by content: user and assistant turns are kept, tool calls become one-line `exec:` entries, tool output is folded, and `system-reminder` and task-notification noise is removed.
+- The site accepts `.jsonl` uploads and pastes. A note under the input reads "Claude Code session detected · N chars in the file, M after reading". The headline "before" figure is the read transcript; the note shows the raw file size.
+- `npm run reader:check` (the reader), `npm run engine:check` (story budget, dictionary, topic names, decision phrasing) and `npm run fact:score` (counts how many facts from a facts file survive in a capsule).
+
+### Changed
+- **Story budget grows with the input**: `narrativeBudget(n) = min(60000, round(6400 + 22*sqrt(n)))`. Cluster counts scale with it.
+- **Reference dictionary** prints only entries the body uses (code blocks are always kept). Each non-code entry is cut to 1,200 characters and the total is capped at half the story budget.
+- **Decisions and rules** are found by phrasing ("we decided", "going with", "my call", "never ...", "do not ..."), not by bare words like "keep" or "scope". Tool-call and JSON lines are never classified.
+- **Topic names** come from real subjects (names written with a capital mid-sentence, file-path stems), with a frequency fallback for scripts without capitals (Arabic, Russian and others).
+- Header and footer version label updated from V4.4 to V4.9. Service worker cache renamed `vantacore-v4.9.0`.
+
+### Measured
+- Private 1.6 million character benchmark: 96.27% compression, so the published 96.2% floor holds. All code blocks protected.
+- A 29 MB Claude Code session file loads and compresses in about 5-6 s in Chrome.
+- One real long Claude Code session, scored by hand on what a new session needs to continue: 8.5 of 43 facts (20%) before, 22.5 of 43 (52%) after. The automatic score went from 12 to 21 of 43, short of the 24 we aimed for.
+
+### Known limits
+- Content inside tool output (files the agent wrote or read, such as memory files) is not kept, so rules saved only there do not reach the capsule.
+- The compressed detail streams drop small words and can read terse.
+- The decisions and rules sections can be empty when a session never states them in prose.
+- For a `.jsonl`, the headline "before" figure is the read transcript, not the raw file.
+
 ## [4.8.0] -- 2026-12-05 -- SESSION STRIPPER
 > *A free, standalone page that strips embedded image code out of AI chat exports and keeps the conversation.*
 

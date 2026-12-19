@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vantacore-v4.8.0-stripper';
+const CACHE_NAME = 'vantacore-v4.9.0';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',

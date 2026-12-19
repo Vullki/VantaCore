@@ -16,7 +16,7 @@ export function Footer() {
         MIT License · Open Core · 100% Client-Side Free Demo
       </div>
       <div className="font-mono text-[10px] text-muted-steel tracking-[1.5px] uppercase" style={{ opacity: 0.5 }}>
-        V4.4 — Portable Memory Capsules for LLMs
+        V4.9 — Portable Memory Capsules for LLMs
       </div>
     </footer>
   )
