@@ -14,7 +14,7 @@
 - `npm run reader:check` (the reader), `npm run engine:check` (story budget, dictionary, topic names, decision phrasing) and `npm run fact:score` (counts how many facts from a facts file survive in a capsule).
 
 ### Changed
-- **Story budget grows with the input**: `narrativeBudget(n) = min(60000, round(6400 + 22*sqrt(n)))`. Cluster counts scale with it.
+- **Story budget grows with the input**: `narrativeBudget(n) = min(60000, round(6400 + 22*sqrt(n)))`. List sizes inside the capsule scale with it.
 - **Reference dictionary** prints only entries the body uses (code blocks are always kept). Each non-code entry is cut to 1,200 characters and the total is capped at half the story budget.
 - **Decisions and rules** are found by phrasing ("we decided", "going with", "my call", "never ...", "do not ..."), not by bare words like "keep" or "scope". Tool-call and JSON lines are never classified.
 - **Topic names** come from real subjects (names written with a capital mid-sentence, file-path stems), with a frequency fallback for scripts without capitals (Arabic, Russian and others).
@@ -30,6 +30,7 @@
 - The compressed detail streams drop small words and can read terse.
 - The decisions and rules sections can be empty when a session never states them in prose.
 - For a `.jsonl`, the headline "before" figure is the read transcript, not the raw file.
+- Dense sessions under about 1 million characters can still come back with empty topic clusters: the upper sections use most of the story budget.
 
 ## [4.8.0] -- 2026-12-05 -- SESSION STRIPPER
 > *A free, standalone page that strips embedded image code out of AI chat exports and keeps the conversation.*

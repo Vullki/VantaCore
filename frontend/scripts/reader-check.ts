@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Singularity } from '../src/engine/singularity.ts'
 import { prepareInput } from '../src/engine/prepareInput.ts'
@@ -72,6 +74,65 @@ check('engine produced a stop section', capsule.includes('## WHERE IT STOPPED'),
 check('stop point finds the last user message', stopField(capsule, 'last user message:').includes('LAST-USER-TEXT'), stopField(capsule, 'last user message:'))
 check('last reply is the final prose, no tool lines', stopField(capsule, 'last assistant reply:').includes('all 12 tests passed') && !/exec:|"ok":/.test(stopField(capsule, 'last assistant reply:')), stopField(capsule, 'last assistant reply:'))
 check('next step is the stated prose, not a tool line', stopField(capsule, 'stated next step:').includes('publish') && !/exec:|"ok":|warning:/.test(stopField(capsule, 'stated next step:')), stopField(capsule, 'stated next step:'))
+
+const row = (obj: unknown): string => JSON.stringify(obj)
+const userRow = (content: unknown): string => row({ type: 'user', sessionId: S, message: { role: 'user', content } })
+const assistantRow = (text: string, model = 'claude-test'): string => row({ type: 'assistant', sessionId: S, message: { role: 'assistant', model, content: [{ type: 'text', text }] } })
+
+// A: detection looks past a long run of file-history-snapshot lines, and rejects prose that only quotes session lines.
+const snapshots = Array.from({ length: 80 }, (_, i) => row({ type: 'file-history-snapshot', messageId: `m${i}`, snapshot: { trackedFileBackups: {} } }))
+const snapshotSession = [...snapshots, userRow('SNAP-USER-TURN build it'), assistantRow('SNAP-ASSISTANT-TURN built'), userRow('SNAP-USER-TWO thanks')].join('\n')
+check('detects a session that opens with 80 snapshot lines', isClaudeCodeJsonl(snapshotSession))
+const snapTranscript = claudeCodeJsonlToTranscript(snapshotSession).transcript
+check('snapshot-led session keeps its turns', ['SNAP-USER-TURN', 'SNAP-ASSISTANT-TURN', 'SNAP-USER-TWO'].every((t) => snapTranscript.includes(t)), snapTranscript)
+const quoted = [userRow('quoted one'), assistantRow('quoted two'), userRow('quoted three')].join('\n')
+const prose = `User: here are lines from a log\n${quoted}\n${Array.from({ length: 600 }, (_, i) => `${i % 2 ? 'Assistant' : 'User'}: ${'plain chat words '.repeat(6)}${i}`).join('\n')}`
+check('plain chat quoting three session lines is not a session', prose.length > 55000 && !isClaudeCodeJsonl(prose))
+const preparedProse = prepareInput(prose)
+check('quoting chat passes through unchanged as text', preparedProse.format === 'text' && preparedProse.text === prose)
+
+// B + C: harness lines never become turns or the last reply.
+const fixtureRows = fixture.split('\n').filter((l) => l.trim())
+const whole = fixtureRows.slice(0, -1) // drop the cut last line so more rows can follow
+const harness = [
+  ...whole,
+  assistantRow('SYNTHETIC-NOTICE API Error: 529 overloaded', '<synthetic>'),
+  userRow('<command-name>/clear</command-name><command-message>clear</command-message><command-args></command-args>'),
+  userRow('<local-command-stdout>CMD-STDOUT-TEXT</local-command-stdout>'),
+  userRow('<ide_opened_file>IDE-TAG-TEXT</ide_opened_file>'),
+  userRow('[Request interrupted by user]'),
+  userRow('[Request interrupted by user for tool use]'),
+  userRow('KEEP-ME real words<ide_selection>IDE-SEL-TEXT</ide_selection>'),
+].join('\n')
+const harnessResult = claudeCodeJsonlToTranscript(harness)
+const bad = ['SYNTHETIC-NOTICE', 'API Error', 'CMD-STDOUT-TEXT', 'IDE-TAG-TEXT', 'IDE-SEL-TEXT', 'command-name', 'command-args', 'Request interrupted']
+check('harness text is gone from the transcript', !bad.some((t) => harnessResult.transcript.includes(t)), bad.filter((t) => harnessResult.transcript.includes(t)).join(', '))
+check('real words next to a harness tag are kept', harnessResult.transcript.includes('KEEP-ME real words'))
+check('emptied user turns are skipped', harnessResult.transcript.endsWith('KEEP-ME real words') && harnessResult.stats.userTurns === stats.userTurns + 1, JSON.stringify(harnessResult.stats))
+const harnessPrepared = prepareInput(`${earlierWork()}\n${harness}`)
+const harnessStop = new Singularity().process(harnessPrepared.text).compressed
+check('synthetic line is not the last assistant reply', !stopField(harnessStop, 'last assistant reply:').includes('SYNTHETIC') && !stopField(harnessStop, 'last assistant reply:').includes('API Error'), stopField(harnessStop, 'last assistant reply:'))
+
+// H: fact-score known answer. Real script, tiny input, exact count, one bad fact rejected.
+const scratch = mkdtempSync(join(tmpdir(), 'fact-check-'))
+try {
+  const input = join(scratch, 'input.txt')
+  writeFileSync(input, 'User: ping alpha-marker\nAssistant: pong beta-marker\n')
+  const run = (facts: unknown): { code: number | null; out: string } => {
+    const file = join(scratch, 'facts.json')
+    writeFileSync(file, JSON.stringify(facts))
+    const r = spawnSync(process.execPath, ['--experimental-strip-types', 'scripts/fact-score.ts', input, file], { encoding: 'utf8' })
+    return { code: r.status, out: `${r.stdout}${r.stderr}` }
+  }
+  const good = run({ facts: [{ id: 1, pattern: 'alpha-marker' }, { id: 2, pattern: 'beta-marker' }, { id: 3, pattern: 'gamma-marker' }] })
+  check('fact-score: known answer 2/3 and the miss is named', good.code === 0 && good.out.includes('facts: 2/3') && good.out.includes('missed #3'), good.out)
+  for (const [name, facts] of [['missing pattern', [{ id: 1 }]], ['null entry', [null]], ['non-string pattern', [{ id: 1, pattern: 5 }]], ['empty pattern', [{ id: 1, pattern: '' }]], ['duplicate id', [{ id: 1, pattern: 'a' }, { id: 1, pattern: 'b' }]]] as const) {
+    const r = run({ facts })
+    check(`fact-score rejects ${name}`, r.code === 1 && r.out.includes('fact-score:'), r.out)
+  }
+} finally {
+  rmSync(scratch, { recursive: true, force: true })
+}
 
 if (failures) {
   console.error(`\n${failures} check(s) failed`)

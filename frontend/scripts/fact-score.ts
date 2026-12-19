@@ -43,6 +43,17 @@ try {
   facts = fail(`bad facts file "${factsPath}": ${(error as Error).message}`)
 }
 
+// Validate every fact up front: a missing pattern would compile to /(?:)/ and match everything.
+const seenIds = new Set<number>()
+facts.forEach((fact, index) => {
+  const where = `fact at index ${index}`
+  if (typeof fact !== 'object' || fact === null) fail(`${where} is not an object`)
+  if (typeof fact.id !== 'number' || !Number.isFinite(fact.id)) fail(`${where} needs a numeric id`)
+  if (seenIds.has(fact.id)) fail(`fact id ${fact.id} is used twice`)
+  seenIds.add(fact.id)
+  if (typeof fact.pattern !== 'string' || !fact.pattern) fail(`fact #${fact.id} needs a non-empty string pattern`)
+})
+
 // Compile every pattern before the engine runs, so a bad one fails fast.
 const matchers = facts.map((fact) => {
   try {

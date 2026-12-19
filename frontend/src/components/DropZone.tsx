@@ -188,7 +188,7 @@ export function DropZone() {
           Drag and drop files here
         </div>
         <div className="font-crimson text-[15px] text-muted-steel relative z-[2]">
-          Supports .txt, .md, .json, .jsonl, .csv, .log
+          Supports .txt, .md, .json, .jsonl (Claude Code sessions), .csv, .log
         </div>
         <button
           className="font-orbitron text-[11px] font-semibold tracking-[2px] uppercase text-silver-white cursor-pointer relative z-[2]"

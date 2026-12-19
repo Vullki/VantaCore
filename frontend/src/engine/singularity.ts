@@ -290,7 +290,7 @@ export class Singularity {
       estimatedTokensAfter: this.estimateTokens(compressedChars),
       tokenEstimationMethod: TOKEN_ESTIMATION_METHOD,
       repeatedBlocksFolded: fold.foldedOccurrences,
-      dictionaryReferencesCreated: fold.entries.length,
+      dictionaryReferencesCreated: fold.entries.filter((entry) => compressed.includes(`[${entry.id} repeated `)).length, // only entries the capsule prints
       clustersDetected: capsule.clustersDetected,
       codeBlocksProtected: capsule.codeBlocks.input,
       codeBlocksKept: capsule.codeBlocks.kept,
@@ -597,10 +597,9 @@ export class Singularity {
 
   private cutEntryText(text: string, limit: number): string {
     if (text.length <= limit) return text
-    let cut = text.slice(0, limit).trimEnd()
+    const cut = text.slice(0, limit).trimEnd()
     const fenceLines = cut.split('\n').filter((line) => /^\s*`{3,}/.test(line)).length
-    if (fenceLines % 2 === 1) cut += '\n```'
-    return `${cut} …`
+    return fenceLines % 2 === 1 ? `${cut} …\n\`\`\`` : `${cut} …`
   }
 
   private stubText(text: string): string {
@@ -2068,6 +2067,7 @@ export class Singularity {
       .filter((sentence) => sentence.length >= 12 && this.hasWorkSignal(sentence) && !/\bresult:\s*[[{]/i.test(sentence))
   }
 
+  /** Public for classifyForTest only. */
   classifyEvidence(sentence: string): 'completed' | 'verified' | 'pending' | 'next' | 'doNot' | 'decisions' | null {
     if (/^\s*exec:/i.test(sentence) || /^\s*\{/.test(sentence)) return null
     if (DO_NOT_PATTERN.test(sentence)) return 'doNot'
@@ -2737,10 +2737,11 @@ export class Singularity {
   }
 }
 
-/** Test hook: runs the dictionary printing step on a ready capsule that holds the non-code marker. */
+/** Test hook: classifies one sentence into an evidence bucket (classifyEvidence is public for this). */
 export const classifyForTest = (sentence: string): ReturnType<Singularity['classifyEvidence']> =>
   new Singularity().classifyEvidence(sentence)
 
+/** Test hook: runs the dictionary printing step on a ready capsule that holds the non-code marker. */
 export const printUsedEntriesForTest = (output: string, entries: ReferenceEntry[], cap: number): string =>
   new Singularity().printUsedEntriesForTest(output, entries, cap)
 export const NON_CODE_MARKER_FOR_TEST = NON_CODE_ENTRIES_MARKER

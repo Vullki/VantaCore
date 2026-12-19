@@ -62,7 +62,7 @@ It is not a generic summarizer or text shortener. The goal is continuity: help t
 ## Free Web Demo
 
 - 100% client-side browser processing
-- Paste text or upload `.txt`, `.md`, `.json`, `.csv`, `.log`
+- Paste text or upload `.txt`, `.md`, `.json`, `.jsonl`, `.csv`, `.log`
 - Memory Capsule output with session map, final state, open loops, decision log, reference dictionary, and compressed detail stream
 - Approximate token estimates
 - Code block protection

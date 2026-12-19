@@ -84,7 +84,7 @@ const dictResult = new Singularity().process(dictInput)
 const dict = dictResult.compressed
 const dictBody = bodyOutsideDictionary(dict)
 const half = Math.round(narrativeBudget(dictInput.length) / 2)
-check('dictionary fixture folds non-code entries (so dropping has something to drop)', dictResult.dictionaryReferencesCreated > 3 && dictInput.length > 400_000, `${dictResult.dictionaryReferencesCreated} entries`)
+check('dictionary fixture folds non-code entries (so dropping has something to drop)', dictResult.repeatedBlocksFolded > 3 && dictInput.length > 400_000, `${dictResult.repeatedBlocksFolded} folded occurrences`)
 check('dictionary fixture keeps its 3 code entries', (dict.match(/\[CODE-\d+ repeated \d+x\]/g) ?? []).length === 3)
 check('no unreferenced entries', printedNonCodeIds(dict).every((id) => dictBody.includes(`[${id}]`)), `printed ${printedNonCodeIds(dict).join(', ')}`)
 check('dictionary within half the budget', nonCodeDictionaryChars(dict) <= half, `${nonCodeDictionaryChars(dict)} > ${half}`)
@@ -122,6 +122,10 @@ const cut = print(['PROMPT-01'], [entry('PROMPT-01', cutText)], 100_000)
 const cutBody = /<<<PROMPT-01\n([\s\S]*?)\n>>>/.exec(cut)?.[1] ?? ''
 check('printing: over-long entry cut to 1200 + " …"', cutBody.endsWith(' …') && cutBody.length <= 1200 + 2 && cutBody.length > 1000, `body length ${cutBody.length}`)
 
+const fencedCut = print(['PROMPT-02'], [entry('PROMPT-02', `intro line\n\`\`\`ts\n${long('code', 4000)}\n\`\`\``)], 100_000)
+const fencedBody = (/<<<PROMPT-02\n([\s\S]*?)\n>>>/.exec(fencedCut)?.[1] ?? '').split('\n')
+check('printing: a cut fenced entry ends with a valid closing fence', fencedBody[fencedBody.length - 1] === '```' && fencedBody.filter((l) => /^```/.test(l)).length % 2 === 0, fencedBody.slice(-2).join(' | '))
+
 const many = ['PROMPT-01', 'PROMPT-02', 'PROMPT-03', 'PROMPT-04']
 const manyEntries = many.map((id, i) => entry(id, `${long(`topic${i + 1} head`, 100)}\n${long('tail', 1500)}`))
 const capped = print(many, manyEntries, 2800)
@@ -147,7 +151,7 @@ check('tool lines ignored', classifyForTest('exec: Bash git status') === null)
 // Topic names come from real subjects, not filler words.
 const fillerMap = sessionMapOf(new Singularity().process(read('fixtures/engine/topics-filler.txt')).compressed).toLowerCase()
 check('topics: session map exists', fillerMap.length > 0, 'no SESSION MAP bullets')
-check('real subjects lead', ['zernio', 'instagram', 'pluckit'].every((t) => fillerMap.includes(t)), fillerMap)
+check('real subjects lead', ['quillmark', 'instagram', 'ferrovane'].every((t) => fillerMap.includes(t)), fillerMap)
 check('no filler topics', !/\b(right|happened|example|post|account|work)\b/.test(fillerMap), fillerMap)
 const arabicOut = new Singularity().process(read('fixtures/engine/topics-arabic.txt')).compressed
 check('arabic: session map exists (not a pass-through)', arabicOut.includes('## SESSION MAP') && sessionMapOf(arabicOut).split('\n').filter(Boolean).length >= 1)

@@ -9,12 +9,13 @@ export interface ClaudeCodeStats {
 }
 
 const KINDS = new Set(['user', 'assistant', 'attachment'])
-const DETECT_LINES = 50
+const DETECT_LINES = 2000
+const DETECT_CHARS = 4 * 1024 * 1024
 const DETECT_HITS = 3
 const TARGET_KEYS = ['description', 'file_path', 'command', 'pattern', 'url', 'query', 'skill']
 const TARGET_CHARS = 140
 const SUMMARY_CHARS = 200
-const REMINDER = /<(system-reminder|task-notification)[^>]*>[\s\S]*?<\/\1>/g
+const REMINDER = /<(system-reminder|task-notification|command-name|command-message|command-args|local-command-stdout)[^>]*>[\s\S]*?<\/\1>|<(ide_[a-z_]+)[^>]*>[\s\S]*?<\/\2>|^[ \t]*\[Request interrupted by user(?: for tool use)?\][ \t]*$/gm
 
 type Json = Record<string, unknown>
 
@@ -41,18 +42,28 @@ function* lines(text: string): Generator<string> {
 }
 
 export const isClaudeCodeJsonl = (text: string): boolean => {
-  let seen = 0
   let hits = 0
-  for (const line of lines(text)) {
-    if (!line.startsWith('{')) { seen += 1 } else {
-      seen += 1
-      const entry = parseLine(line)
-      if (entry && typeof entry.type === 'string' && KINDS.has(entry.type) && 'sessionId' in entry) hits += 1
-    }
-    if (hits >= DETECT_HITS) return true
-    if (seen >= DETECT_LINES) break
+  let scannedChars = 0
+  let pending: string | undefined // a line is only judged once the next one arrives, so only the last line of the input may be cut
+  const judge = (line: string, isLast: boolean): boolean => {
+    const entry = parseLine(line)
+    if (!entry) return isLast && line.startsWith('{') // a cut last line is allowed
+    if (typeof entry.type === 'string' && KINDS.has(entry.type) && 'sessionId' in entry) hits += 1
+    return true
   }
-  return false
+  let scanned = 0
+  for (const line of lines(text)) {
+    if (pending !== undefined && !judge(pending, false)) return false
+    if (hits >= DETECT_HITS) return true
+    pending = line
+    scanned += 1
+    scannedChars += line.length
+    if (scanned >= DETECT_LINES || scannedChars >= DETECT_CHARS) {
+      return judge(pending, false) && hits >= DETECT_HITS
+    }
+  }
+  if (pending !== undefined && !judge(pending, true)) return false
+  return hits >= DETECT_HITS
 }
 
 const squash = (text: string, limit: number): string => {
@@ -141,6 +152,7 @@ export const claudeCodeJsonlToTranscript = (text: string): { transcript: string;
 
     if (entry.type === 'assistant') {
       queued.clear() // a re-delivery only arrives before the agent's next turn
+      if (isObject(entry.message) && entry.message.model === '<synthetic>') continue // Claude Code's own notices, not the agent
       if (!Array.isArray(content)) continue
       for (const block of content) {
         if (!isObject(block)) continue
