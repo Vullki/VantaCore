@@ -20,23 +20,64 @@ if (!inputPath || !factsPath || (outIndex >= 0 && !outPath)) {
   process.exit(1)
 }
 
-const input = await readFile(inputPath, 'utf8')
-const { facts } = JSON.parse(await readFile(factsPath, 'utf8')) as { facts: Fact[] }
+const fail = (message: string): never => {
+  console.error(`fact-score: ${message}`)
+  process.exit(1)
+}
+
+const readText = async (path: string, label: string): Promise<string> => {
+  try {
+    return await readFile(path, 'utf8')
+  } catch (error) {
+    return fail(`cannot read ${label} file "${path}": ${(error as Error).message}`)
+  }
+}
+
+let facts: Fact[]
+try {
+  const parsed = JSON.parse(await readText(factsPath, 'facts')) as { facts?: Fact[] }
+  if (!Array.isArray(parsed.facts)) throw new Error('missing "facts" array')
+  facts = parsed.facts
+} catch (error) {
+  facts = fail(`bad facts file "${factsPath}": ${(error as Error).message}`)
+}
+
+// Compile every pattern before the engine runs, so a bad one fails fast.
+const matchers = facts.map((fact) => {
+  try {
+    return { fact, rx: new RegExp(fact.pattern) }
+  } catch (error) {
+    return fail(`fact #${fact.id} has an invalid pattern: ${(error as Error).message}`)
+  }
+})
+
+const input = await readText(inputPath, 'input')
 
 // Task 2 swaps this line for prepareInput(input).
 const prepared = input
 const capsule = new Singularity().process(prepared).compressed
-if (outPath) await writeFile(outPath, capsule, 'utf8')
+if (outPath) {
+  try {
+    await writeFile(outPath, capsule, 'utf8')
+  } catch (error) {
+    fail(`cannot write "${outPath}": ${(error as Error).message}`)
+  }
+}
 
-// A fact counts only when a line outside the reference dictionary matches.
+// Score every line except the reference dictionary section: from its heading up to
+// the next unfenced "## " heading (a "## " inside a ``` fence does not end it).
 const lines = capsule.split(/\r?\n/)
-const dictionaryStart = lines.findIndex((line) => line.startsWith(DICTIONARY_HEADING))
-const scored = dictionaryStart >= 0 ? lines.slice(0, dictionaryStart) : lines
+const scored: string[] = []
+let inFence = false
+let inDictionary = false
+for (const line of lines) {
+  const fenceLine = /^\s*```/.test(line)
+  if (!inFence && line.startsWith('## ')) inDictionary = line.startsWith(DICTIONARY_HEADING)
+  if (!inDictionary) scored.push(line)
+  if (fenceLine) inFence = !inFence
+}
 
-const missed = facts.filter((fact) => {
-  const rx = new RegExp(fact.pattern)
-  return !scored.some((line) => rx.test(line))
-})
+const missed = matchers.filter(({ rx }) => !scored.some((line) => rx.test(line)))
 
 console.log(`facts: ${facts.length - missed.length}/${facts.length}`)
-for (const fact of missed) console.log(`missed #${fact.id}: ${fact.pattern}`)
+for (const { fact } of missed) console.log(`missed #${fact.id}: ${fact.pattern}`)
