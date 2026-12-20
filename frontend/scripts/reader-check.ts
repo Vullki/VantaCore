@@ -140,6 +140,12 @@ check('isMemoryFile table', memoryBad.length === 0, memoryBad.join(', '))
 const insightText = 'Before the block.\n`★ Insight ─────────────────────────────────────`\nINSIGHT-BODY teaching text\n`─────────────────────────────────────────────────`\nAfter the block.'
 const insightOut = claudeCodeJsonlToTranscript(toolRows('Read', { file_path: 'a.md' }, insightText)).transcript
 check('insight dropped', !insightOut.includes('Insight') && !insightOut.includes('INSIGHT-BODY') && insightOut.includes('Before the block.') && insightOut.includes('After the block.'), insightOut)
+// Final review: an insight header with no closing rule of its own must not swallow the reply up to a later, unrelated rule.
+// Weakest place: prose right under the header (no blank line), then a table, then a box-drawing rule.
+const openInsightText = 'Before the block.\n`★ Insight ─────────────────`\nPROSE-RIGHT-UNDER the header.\n\n| station | level |\n| 4 | 112 |\n──────────────────────\nAfter the table.'
+const openInsightOut = claudeCodeJsonlToTranscript(toolRows('Read', { file_path: 'a.md' }, openInsightText)).transcript
+check('unclosed insight: the prose and the table under it survive', openInsightOut.includes('PROSE-RIGHT-UNDER the header.') && openInsightOut.includes('| 4 | 112 |') && openInsightOut.includes('After the table.'), openInsightOut)
+check('unclosed insight: its header line still goes', !openInsightOut.includes('Insight'), openInsightOut)
 
 // H: fact-score known answer. Real script, tiny input, exact count, one bad fact rejected.
 const scratch = mkdtempSync(join(tmpdir(), 'fact-check-'))

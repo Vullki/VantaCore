@@ -16,7 +16,9 @@ const TARGET_KEYS = ['command', 'file_path', 'pattern', 'url', 'query', 'skill']
 const MEMORY_CHARS = 1500
 const MEMORY_BASENAMES = new Set(['claude.md', 'claude.local.md', 'agents.md', 'memory.md'])
 const MEMORY_PATH = /\/\.claude\/(?:projects\/[^/]+\/memory\/[^/]+|memory)\.md$/i
-const INSIGHT = /^[ \t]*`?★ Insight[^\n]*\n[\s\S]*?^[ \t]*`?─{10,}`?[ \t]*(?:\n|$)/gm
+// An insight block closes with its own rule within 12 lines and no blank line; a header that never closes loses only its own line.
+const INSIGHT = /^[ \t]*`?★ Insight[^\n]*\n(?:[ \t]*\S[^\n]*\n){0,12}?[ \t]*`?─{10,}`?[ \t]*(?:\n|$)/gm
+const INSIGHT_HEADER = /^[ \t]*`?★ Insight[^\n]*(?:\n|$)/gm
 const TARGET_CHARS = 140
 const SUMMARY_CHARS = 200
 const REMINDER = /<(system-reminder|task-notification|command-name|command-message|command-args|local-command-stdout)[^>]*>[\s\S]*?<\/\1>|<(ide_[a-z_]+)[^>]*>[\s\S]*?<\/\2>|^[ \t]*\[Request interrupted by user(?: for tool use)?\][ \t]*$/gm
@@ -165,7 +167,8 @@ const resultSummary = (block: Json, toolName = 'tool'): string => {
       else if (item.type === 'text' && typeof item.text === 'string') parts.push(item.text)
     }
   }
-  const text = squash(parts.join(' '), SUMMARY_CHARS) + gitEvidence(parts.join('\n'), squash(parts.join(' '), SUMMARY_CHARS), toolName)
+  const summary = squash(parts.join(' '), SUMMARY_CHARS)
+  const text = summary + gitEvidence(parts.join('\n'), summary, toolName)
   return images ? `${screenshots(images)} ${text}`.trim() : text
 }
 
@@ -213,7 +216,7 @@ export const claudeCodeJsonlToTranscript = (text: string): { transcript: string;
       for (const block of content) {
         if (!isObject(block)) continue
         if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
-          const prose = block.text.replace(INSIGHT, '').trim()
+          const prose = block.text.replace(INSIGHT, '').replace(INSIGHT_HEADER, '').trim()
           if (prose) turn('assistant').push({ text: prose })
         } else if (block.type === 'tool_use') {
           const name = typeof block.name === 'string' ? block.name : 'tool'
