@@ -4,6 +4,10 @@ import type { CompressionResult } from './types'
 const TOKEN_ESTIMATION_METHOD = 'approximate: ceil(characters / 4)'
 const MAX_CLUSTERS = 6
 const MAX_DETAIL_SNIPPETS_PER_CLUSTER = 32
+/** Real bullets a printed cluster keeps while the story is cut to its budget (one with fewer keeps what it has). */
+const CLUSTER_BULLET_FLOOR = 2
+/** The placeholder lines the cluster renderer prints for an empty list or detail stream: never real bullets. */
+const CLUSTER_FALLBACK_LINE = /^(?:- )?(?:no completed action isolated in this cluster|none isolated|no high-signal detail lines isolated)$/
 const NARRATIVE_BUDGET_FLOOR = 6400
 const NARRATIVE_BUDGET_CAP = 60000
 const NARRATIVE_BUDGET_GROWTH = 22
@@ -34,6 +38,13 @@ interface ReferenceEntry {
 interface FoldResult {
   entries: ReferenceEntry[]
   foldedOccurrences: number
+}
+
+/** One printed cluster section: its `## [` line, the index after its last line, and how many real bullets it holds. */
+interface ClusterSpan {
+  start: number
+  end: number
+  real: number
 }
 
 interface Segment {
@@ -3049,6 +3060,23 @@ export class Singularity {
       return total
     }
 
+    if (narrativeLength() <= budget) return output
+    const dropCluster = (span: ClusterSpan): void => {
+      lines.splice(span.start, span.end - span.start)
+      fenced.splice(span.start, span.end - span.start)
+    }
+
+    // A cluster with no real bullet never prints: its heading only costs room. The last cluster left always stays.
+    // From the last span, so the earlier spans keep their indexes.
+    const spans = this.clusterSpans(lines, fenced, clusterStart)
+    let printed = spans.length
+    for (let index = spans.length - 1; index >= 0 && printed > 1; index -= 1) {
+      if (spans[index].real > 0) continue
+      dropCluster(spans[index])
+      printed -= 1
+    }
+
+    // Trim each cluster down toward its floor of real bullets, the lowest-scored line first.
     let guard = 0
     while (narrativeLength() > budget && guard < 5000) {
       const index = this.lowestBudgetLine(lines, clusterStart, fenced)
@@ -3057,19 +3085,53 @@ export class Singularity {
       fenced.splice(index, 1)
       guard += 1
     }
+
+    // Every cluster is at its floor and the story is still over budget: the lowest-ranked cluster goes whole, from its
+    // `## [` line to the next heading. Clusters print in score order, so that is the last one; the budget is checked
+    // again after each drop. The last cluster left stays even over budget (CLUSTER-01 unless it was bare). No heading
+    // is renumbered.
+    const remaining = this.clusterSpans(lines, fenced, clusterStart)
+    while (narrativeLength() > budget && remaining.length > 1) {
+      dropCluster(remaining.pop() as ClusterSpan)
+    }
     return lines.join('\n')
   }
 
+  /** Each cluster section outside fences, in print order. */
+  private clusterSpans(lines: string[], fenced: boolean[], clusterStart: number): ClusterSpan[] {
+    const spans: ClusterSpan[] = []
+    let open: ClusterSpan | null = null
+    for (let index = clusterStart; index < lines.length; index += 1) {
+      if (fenced[index]) continue
+      const line = lines[index]
+      if (line.startsWith('## ')) {
+        if (open) open.end = index
+        open = line.startsWith('## [') ? { start: index, end: lines.length, real: 0 } : null
+        if (open) spans.push(open)
+      } else if (open && line.startsWith('- ') && !CLUSTER_FALLBACK_LINE.test(line)) {
+        open.real += 1
+      }
+    }
+    return spans
+  }
+
+  capNarrativeForTest(output: string, budget: number): string {
+    return this.capNarrative(output, budget)
+  }
+
+  /** The next cluster line to cut: a fallback line any time, a real bullet only while its cluster is above its floor. */
   private lowestBudgetLine(lines: string[], clusterStart: number, fenced: boolean[]): number {
     let section: 'detail' | 'list' | 'other' = 'other'
-    const details: Array<{ index: number; score: number }> = []
-    const lists: Array<{ index: number; score: number }> = []
-    const summaries: number[] = []
+    let cluster = clusterStart
+    const real = new Map<number, number>()
+    const details: Array<{ index: number; score: number; cluster: number; fallback: boolean }> = []
+    const lists: Array<{ index: number; score: number; cluster: number; fallback: boolean }> = []
     for (let index = clusterStart; index < lines.length; index += 1) {
       if (fenced[index]) continue
       const line = lines[index]
       if (line.startsWith('## [')) {
         section = 'other'
+        cluster = index
         continue
       }
       if (line === 'compressed detail stream:') {
@@ -3082,20 +3144,22 @@ export class Singularity {
       }
       if (line.startsWith('summary:')) {
         section = 'other'
-        summaries.push(index)
         continue
       }
       if (!line.startsWith('- ')) continue
+      const fallback = CLUSTER_FALLBACK_LINE.test(line)
+      if (!fallback) real.set(cluster, (real.get(cluster) ?? 0) + 1)
       const score = this.signalScore(line) + this.markerRankFromLine(line)
-      if (section === 'detail') details.push({ index, score })
-      else if (section === 'list') lists.push({ index, score })
+      if (section === 'detail') details.push({ index, score, cluster, fallback })
+      else if (section === 'list') lists.push({ index, score, cluster, fallback })
     }
-    const pool = details.length ? details : lists
-    if (pool.length) {
-      pool.sort((a, b) => a.score - b.score || a.index - b.index)
-      return pool[0].index
-    }
-    return summaries.length ? summaries[summaries.length - 1] : -1
+    const cuttable = (line: { cluster: number; fallback: boolean }): boolean =>
+      line.fallback || (real.get(line.cluster) ?? 0) > CLUSTER_BULLET_FLOOR
+    const openDetails = details.filter(cuttable)
+    const pool = openDetails.length ? openDetails : lists.filter(cuttable)
+    if (!pool.length) return -1
+    pool.sort((a, b) => a.score - b.score || a.index - b.index)
+    return pool[0].index
   }
 }
 
@@ -3107,6 +3171,10 @@ export const classifyForTest = (sentence: string): ReturnType<Singularity['class
 export const printUsedEntriesForTest = (output: string, entries: ReferenceEntry[], cap: number): string =>
   new Singularity().printUsedEntriesForTest(output, entries, cap)
 export const NON_CODE_MARKER_FOR_TEST = NON_CODE_ENTRIES_MARKER
+
+/** Test hook: trims a ready capsule's story to a budget (cluster floors, then whole-cluster drops). */
+export const capNarrativeForTest = (output: string, budget: number): string =>
+  new Singularity().capNarrativeForTest(output, budget)
 
 /** Test hook: the SESSION MAP marker for a topic's hits per marker and the segment count of each marker. */
 export const highestMarkerForTest = (scores: Record<string, number>, segmentsPerMarker: Record<string, number>): string =>

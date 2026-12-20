@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { claudeCodeJsonlToTranscript } from '../src/engine/readers/claudeCodeJsonl.ts'
-import { classifyForTest, highestMarkerForTest, narrativeBudget, NON_CODE_MARKER_FOR_TEST, printUsedEntriesForTest, Singularity } from '../src/engine/singularity.ts'
+import { capNarrativeForTest, classifyForTest, highestMarkerForTest, narrativeBudget, NON_CODE_MARKER_FOR_TEST, printUsedEntriesForTest, Singularity } from '../src/engine/singularity.ts'
 import { bodyOutsideDictionary, clusterDetailLines, nonCodeDictionaryChars, printedNonCodeIds, sectionOf, sessionMapOf, stopField, storyChars } from './capsule-helpers.ts'
 
 let failures = 0
@@ -576,6 +576,88 @@ const fileCapsule = new Singularity().process(`${commitFiller}\n\n${toolTurns('e
 check('K: a file target shows as the path, never "Read <path>"', fileCapsule.includes('- tidal/src/tidecast/feed.ts') && !fileCapsule.includes('Read tidal/src/tidecast/feed.ts'), fileCapsule.slice(0, 400))
 check('K: the exec match stops at its line (no result JSON)', !keyLines.some((line) => line.includes('{"ok"') || line.includes('"tool"')), keyLines.join(' | '))
 check('K: label, skill, plan and Grep-pattern calls give no line', !keyLines.some((line) => /List the station|brainstorming|update_plan|retryFeed|^(?:Bash|Skill|Grep|Read)\b/.test(line)), keyLines.join(' | '))
+
+// E (Task 10): over budget, each cluster keeps a floor of 2 real bullets; then whole clusters go, the last printed
+// (lowest-ranked) first; a cluster with no real bullet never prints; the last cluster left always stays.
+// Hand-built capsules, so every answer is known: budgets come from the capsule the rule must leave.
+const CAP_FALLBACK = /^- (?:no completed action isolated|none isolated|no high-signal detail lines isolated)/
+const capHead = [
+  '# VantaCore Memory Capsule',
+  'token estimate: approximate: ceil(characters / 4)',
+  '',
+  '## SESSION MAP',
+  '- [final-known-state] tidal alpha (12 signals)',
+  '- [late-session] tidal beta (8 signals)',
+  '- [mid-session] tidal gamma (5 signals)',
+  '',
+  '## REFERENCE DICTIONARY',
+  'code blocks: 0 in input',
+  '',
+]
+const capBullet = (topic: string, step: number, marker = 'final-known-state'): string =>
+  `- [${marker}] Fixed the ${topic} gauge step ${step} in tidal/src/${topic}/step-${step}.ts and the ${topic} tests passed.`
+const capCluster = (id: number, topic: string, actions: string[], details: string[] = []): string[] => [
+  `## [CLUSTER-0${id}: tidal ${topic}]`,
+  `summary: ${actions.length + details.length} signal segments across mid-session -> final-known-state`,
+  'key actions:',
+  ...(actions.length ? actions : ['no completed action isolated in this cluster']),
+  'decisions:',
+  'none isolated',
+  'open loops:',
+  'none isolated',
+  'important commands/files:',
+  'none isolated',
+  'compressed detail stream:',
+  ...(details.length ? details : ['- no high-signal detail lines isolated']),
+  '',
+]
+const capOf = (...clusters: string[][]): string => [...capHead, ...clusters.flat()].join('\n')
+const steps = (topic: string, count: number, marker?: string): string[] => Array.from({ length: count }, (_, i) => capBullet(topic, i + 1, marker))
+/** Each printed cluster: its heading and how many real (non-fallback) bullets it holds. */
+const capClusters = (capsule: string): Array<{ heading: string; real: number }> => {
+  const found: Array<{ heading: string; real: number }> = []
+  let current: { heading: string; real: number } | null = null
+  for (const line of capsule.split('\n')) {
+    if (line.startsWith('## ')) {
+      current = /^## \[CLUSTER-\d+: /.test(line) ? { heading: line, real: 0 } : null
+      if (current) found.push(current)
+    } else if (current && line.startsWith('- ') && !CAP_FALLBACK.test(line)) current.real += 1
+  }
+  return found
+}
+const capShape = (capsule: string): string => capClusters(capsule).map((c) => `${c.heading} real=${c.real}`).join(' | ') || 'no cluster'
+
+// Two clusters, still over budget at their floors: the weaker (last) one goes whole, CLUSTER-01 stays at its floor.
+const twoIn = capOf(capCluster(1, 'alpha', steps('alpha', 4)), capCluster(2, 'beta', steps('beta', 4)))
+const twoOut = capNarrativeForTest(twoIn, storyChars(capOf(capCluster(1, 'alpha', steps('alpha', 2)))) + 5)
+const twoClusters = capClusters(twoOut)
+check('E: two clusters over budget -> the weaker one dropped whole', twoClusters.length === 1 && !twoOut.includes('CLUSTER-02') && !twoOut.includes('beta gauge step'), capShape(twoOut))
+check('E: two clusters over budget -> CLUSTER-01 kept at its floor of 2 real bullets', twoClusters[0]?.heading === '## [CLUSTER-01: tidal alpha]' && twoClusters[0]?.real === 2, capShape(twoOut))
+check('E: a dropped cluster keeps its SESSION MAP line', twoOut.includes('- [late-session] tidal beta (8 signals)'), sectionOf(twoOut, '## SESSION MAP'))
+
+// Three clusters, room for two at their floors: only the last one goes (the budget is re-checked after each drop).
+const threeIn = capOf(capCluster(1, 'alpha', steps('alpha', 4)), capCluster(2, 'beta', steps('beta', 4)), capCluster(3, 'gamma', steps('gamma', 4)))
+const threeOut = capNarrativeForTest(threeIn, storyChars(capOf(capCluster(1, 'alpha', steps('alpha', 2)), capCluster(2, 'beta', steps('beta', 2)))) + 5)
+check('E: three clusters, room for two -> only CLUSTER-03 dropped, both others at 2', capShape(threeOut) === '## [CLUSTER-01: tidal alpha] real=2 | ## [CLUSTER-02: tidal beta] real=2', capShape(threeOut))
+
+// A single cluster over budget: kept at its floor, even though the story stays over budget.
+const oneOut = capNarrativeForTest(capOf(capCluster(1, 'alpha', steps('alpha', 4))), 100)
+check('E: a single cluster over budget is kept (2 real bullets, its summary too)', capShape(oneOut) === '## [CLUSTER-01: tidal alpha] real=2' && oneOut.includes('summary: 4 signal segments'), capShape(oneOut))
+
+// A cluster with 1 real bullet (the lowest-scored line in the capsule) is at its floor: it keeps that bullet.
+const lowIn = capOf(capCluster(1, 'alpha', steps('alpha', 4)), capCluster(2, 'beta', steps('beta', 1, 'early-session')))
+const lowOut = capNarrativeForTest(lowIn, storyChars(capOf(capCluster(1, 'alpha', steps('alpha', 2)), capCluster(2, 'beta', steps('beta', 1, 'early-session')))) + 5)
+const lowClusters = capClusters(lowOut)
+check('E: a cluster with 1 real bullet is kept at 1', lowClusters[1]?.heading === '## [CLUSTER-02: tidal beta]' && lowClusters[1]?.real === 1, capShape(lowOut))
+check('E: the bigger cluster is trimmed instead, never below 2', lowClusters[0]?.real !== undefined && lowClusters[0].real >= 2 && lowClusters[0].real < 4, capShape(lowOut))
+
+// A bare cluster (fallback lines only) in the middle never prints over budget; the clusters after it keep their numbers.
+const bareIn = capOf(capCluster(1, 'alpha', steps('alpha', 3)), capCluster(2, 'beta', []), capCluster(3, 'gamma', steps('gamma', 3)))
+const bareOut = capNarrativeForTest(bareIn, storyChars(bareIn) - 10)
+check('E: a bare cluster is dropped whole, the others untouched and not renumbered', capShape(bareOut) === '## [CLUSTER-01: tidal alpha] real=3 | ## [CLUSTER-03: tidal gamma] real=3', capShape(bareOut))
+
+// Under budget nothing changes.
+check('E: under budget the capsule is unchanged', capNarrativeForTest(bareIn, storyChars(bareIn) + 100) === bareIn)
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`)
