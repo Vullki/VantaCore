@@ -97,6 +97,12 @@ interface DatedLine {
   index: number
 }
 
+/** The hits of cleanPathText's steps, char by char; `steps` holds the indexes of the steps whose hit ends here. */
+interface HitTrie {
+  next: Map<string, HitTrie>
+  steps: number[]
+}
+
 /** What one segment text gives extractEvidence: tool summaries, admitted sentences with their bucket, artifacts. */
 interface SegmentEvidence {
   summaries: string[]
@@ -113,6 +119,17 @@ const JSON_ESCAPED_SEGMENT = /\\[nrt][A-Z]|\\t(?=test[_.-]|suno-)/
 const DRIVE_HIT = /^[A-Za-z]:[\\/][^\s"'<>|]*$/
 /** From this many replace-all steps on, cleanPathText replaces line by line. */
 const LINE_STEPS_FROM = 8
+/** A line with more drive starts than this (or that has taken this many passes) takes the plain replace loop. */
+const LINE_DRIVES_MAX = 16
+
+/** Get-or-compute for the per-run caches in Singularity. Only for pure steps: the value depends on the key alone. */
+const memo = <K, V>(cache: Map<K, V>, key: K, compute: () => V): V => {
+  const known = cache.get(key)
+  if (known !== undefined) return known
+  const value = compute()
+  cache.set(key, value)
+  return value
+}
 
 const NEGATION_TERMS = new Set(['not', 'no', 'nor', 'never', 'cannot', 'without'])
 
@@ -991,13 +1008,9 @@ export class Singularity {
     }
     // Many steps over a long text: the same steps line by line, each line only through the steps its paths meet.
     if (steps.length >= LINE_STEPS_FROM && steps.every((step) => DRIVE_HIT.test(step.hit) && !step.display.includes('\n'))) {
-      const stepsOf = new Map<string, number[]>()
-      steps.forEach((step, index) => {
-        const list = stepsOf.get(step.hit)
-        if (list) list.push(index)
-        else stepsOf.set(step.hit, [index])
-      })
-      return normalized.split('\n').map((line) => this.replaceDriveHits(line, steps, stepsOf)).join('\n')
+      let trie: HitTrie | undefined // built the first time a line needs it
+      const trieOf = (): HitTrie => (trie ??= this.hitTrie(steps))
+      return normalized.split('\n').map((line) => this.replaceDriveHits(line, steps, trieOf)).join('\n')
     }
     let cleaned = normalized
     for (const { hit, display } of steps) cleaned = cleaned.split(hit).join(display)
@@ -1007,18 +1020,28 @@ export class Singularity {
   /**
    * One line through the replace-all steps of cleanPathText. Hits and displays hold no newline, so a whole-text
    * replace-all is the same as one per line. A step whose hit the line does not hold changes nothing, so the line
-   * jumps to the next step whose hit it holds. A drive hit can only sit where a drive starts (`C:\`, `C:/`), as a
-   * prefix of the run of path characters there.
+   * jumps to the next step whose hit it holds. A drive hit can only start where a drive starts (`C:\`, `C:/`), so
+   * walking the hit trie from each drive start finds every hit the line holds. Each pass rescans the whole line:
+   * a line with many drive starts, or one that has taken many passes, finishes with the plain loop instead
+   * (the steps after the last one applied, in order), which costs what the whole-text loop costs on that line.
    */
-  private replaceDriveHits(line: string, steps: Array<{ hit: string; display: string }>, stepsOf: Map<string, number[]>): string {
+  private replaceDriveHits(line: string, steps: Array<{ hit: string; display: string }>, trieOf: () => HitTrie): string {
     let current = line
     let done = -1
-    for (;;) {
+    for (let pass = 0; ; pass += 1) {
+      const drives: number[] = [] // drive starts, counted up to one past the limit
+      const driveStart = /[A-Za-z]:[\\/]/g
+      for (let match = driveStart.exec(current); match && drives.length <= LINE_DRIVES_MAX; match = driveStart.exec(current)) drives.push(match.index)
+      if (drives.length > LINE_DRIVES_MAX || pass > LINE_DRIVES_MAX) {
+        for (let index = done + 1; index < steps.length; index += 1) current = current.split(steps[index].hit).join(steps[index].display)
+        return current
+      }
       let next = -1
-      for (const drive of current.matchAll(/[A-Za-z]:[\\/]/g)) {
-        const run = /^[^\s"'<>|]*/.exec(current.slice(drive.index))?.[0] ?? ''
-        for (let end = 3; end <= run.length && end <= steps[0].hit.length; end += 1) { // steps run longest hit first
-          const index = stepsOf.get(run.slice(0, end))?.find((candidate) => candidate > done)
+      for (const start of drives) {
+        let node: HitTrie | undefined = trieOf()
+        for (let at = start; node && at < current.length; at += 1) {
+          node = node.next.get(current[at])
+          const index = node?.steps.find((candidate) => candidate > done)
           if (index !== undefined && (next < 0 || index < next)) next = index
         }
       }
@@ -1028,29 +1051,41 @@ export class Singularity {
     }
   }
 
+  /** The trie of the steps' hits, for replaceDriveHits. */
+  private hitTrie(steps: Array<{ hit: string; display: string }>): HitTrie {
+    const trie: HitTrie = { next: new Map(), steps: [] }
+    steps.forEach((step, index) => {
+      let node = trie
+      for (const char of step.hit.split('')) {
+        let child = node.next.get(char)
+        if (!child) {
+          child = { next: new Map(), steps: [] }
+          node.next.set(char, child)
+        }
+        node = child
+      }
+      node.steps.push(index)
+    })
+    return trie
+  }
+
   private restoreLooseSegments(text: string): string {
     return text.split(/([/\\])/).map((part) => this.restoreChoppedSegment(part)).join('')
   }
 
   private presentFile(token: string): string {
-    let file = this.presentedFiles.get(token)
-    if (file === undefined) {
+    return memo(this.presentedFiles, token, () => {
+      // Cached per run: keep it pure.
       const cleaned = this.cleanDisplayPath(this.restoreLooseSegments(this.normalizePath(token)))
-      file = cleaned.replace(/(^|[\\/])t(?=test[_.-]|suno-)/gi, '$1')
-      this.presentedFiles.set(token, file)
-    }
-    return file
+      return cleaned.replace(/(^|[\\/])t(?=test[_.-]|suno-)/gi, '$1')
+    })
   }
 
   private projectFromPath(raw: string): string {
-    let project = this.projectsFromPaths.get(raw)
-    if (project === undefined) {
-      project = this.projectOf(raw)
-      this.projectsFromPaths.set(raw, project)
-    }
-    return project
+    return memo(this.projectsFromPaths, raw, () => this.projectOf(raw))
   }
 
+  /** Cached by projectFromPath: keep it pure. */
   private projectOf(raw: string): string {
     const segments = this.pathSegments(raw)
     const last = segments[segments.length - 1] ?? ''
@@ -1200,26 +1235,19 @@ export class Singularity {
   }
 
   private topicScoreForText(topic: TopicDefinition, text: string): number {
-    let hits = this.topicHits.get(topic)
-    if (!hits) {
-      hits = new Map<string, number>()
-      this.topicHits.set(topic, hits)
-    }
-    const known = hits.get(text)
-    if (known !== undefined) return known
-    const lower = text.toLowerCase()
-    let score = 0
-    for (const term of topic.terms) {
-      let pattern = this.termPatterns.get(term)
-      if (!pattern) {
-        pattern = new RegExp(`\\b${term}\\b`, 'g')
-        this.termPatterns.set(term, pattern)
+    const hits = memo(this.topicHits, topic, () => new Map<string, number>())
+    return memo(hits, text, () => {
+      // Cached per run: keep it pure.
+      const lower = text.toLowerCase()
+      let score = 0
+      for (const term of topic.terms) {
+        // One shared `g` RegExp per term: use it only through String.match, which resets lastIndex.
+        const pattern = memo(this.termPatterns, term, () => new RegExp(`\\b${term}\\b`, 'g'))
+        const matches = lower.match(pattern)
+        score += matches?.length ?? 0
       }
-      const matches = lower.match(pattern)
-      score += matches?.length ?? 0
-    }
-    hits.set(text, score)
-    return score
+      return score
+    })
   }
 
   /**
@@ -1312,21 +1340,21 @@ export class Singularity {
 
   /** One segment text read for evidence (tool summaries, admitted sentences, artifacts), once per process() call. */
   private readSegmentEvidence(text: string): SegmentEvidence {
-    const cached = this.segmentReads.get(text)
-    if (cached) return cached
-    const stripped = this.stripToolPayloads(text)
-    const read: SegmentEvidence = { summaries: stripped.summaries, sentences: [], artifacts: [] }
-    const source = stripped.prose
-    if (source.trim().length >= 12) {
-      for (const sentence of this.evidenceSentences(source)) {
-        const bucket = this.classifyEvidence(sentence)
-        if (!bucket || !this.admitsEvidence(bucket, sentence)) continue
-        read.sentences.push({ bucket, sentence })
+    return memo(this.segmentReads, text, () => {
+      // Cached per run: keep it pure.
+      const stripped = this.stripToolPayloads(text)
+      const read: SegmentEvidence = { summaries: stripped.summaries, sentences: [], artifacts: [] }
+      const source = stripped.prose
+      if (source.trim().length >= 12) {
+        for (const sentence of this.evidenceSentences(source)) {
+          const bucket = this.classifyEvidence(sentence)
+          if (!bucket || !this.admitsEvidence(bucket, sentence)) continue
+          read.sentences.push({ bucket, sentence })
+        }
+        read.artifacts = this.extractArtifacts(source)
       }
-      read.artifacts = this.extractArtifacts(source)
-    }
-    this.segmentReads.set(text, read)
-    return read
+      return read
+    })
   }
 
   /**
@@ -1406,14 +1434,10 @@ export class Singularity {
   }
 
   private signalScore(text: string): number {
-    let score = this.signalScores.get(text)
-    if (score === undefined) {
-      score = this.scoreSignal(text)
-      this.signalScores.set(text, score)
-    }
-    return score
+    return memo(this.signalScores, text, () => this.scoreSignal(text))
   }
 
+  /** Cached by signalScore: keep it pure. */
   private scoreSignal(text: string): number {
     const stripped = this.stripToolPayloads(text)
     if (stripped.summaries.length && stripped.prose.trim().length < 12) return 0
@@ -1479,14 +1503,10 @@ export class Singularity {
   }
 
   private stripToolPayloads(text: string): { prose: string; summaries: string[] } {
-    let stripped = this.strippedTexts.get(text)
-    if (!stripped) {
-      stripped = this.stripToolBlocks(text)
-      this.strippedTexts.set(text, stripped)
-    }
-    return stripped
+    return memo(this.strippedTexts, text, () => this.stripToolBlocks(text))
   }
 
+  /** Cached by stripToolPayloads: keep it pure (callers share the result, so they must not change it either). */
   private stripToolBlocks(text: string): { prose: string; summaries: string[] } {
     const lines = text.split('\n')
     const kept: string[] = []
@@ -1664,14 +1684,10 @@ export class Singularity {
   }
 
   private extractArtifacts(text: string): string[] {
-    let artifacts = this.artifactLists.get(text)
-    if (!artifacts) {
-      artifacts = this.findArtifacts(text)
-      this.artifactLists.set(text, artifacts)
-    }
-    return artifacts
+    return memo(this.artifactLists, text, () => this.findArtifacts(text))
   }
 
+  /** Cached by extractArtifacts: keep it pure (callers share the list, so they must not change it either). */
   private findArtifacts(text: string): string[] {
     const artifacts: string[] = []
 
@@ -2471,14 +2487,10 @@ export class Singularity {
   }
 
   private detailSignature(text: string): string {
-    let signature = this.signatures.get(text)
-    if (signature === undefined) {
-      signature = this.signatureOf(text)
-      this.signatures.set(text, signature)
-    }
-    return signature
+    return memo(this.signatures, text, () => this.signatureOf(text))
   }
 
+  /** Cached by detailSignature: keep it pure. */
   private signatureOf(text: string): string {
     return text
       .toLowerCase()
@@ -2650,14 +2662,10 @@ export class Singularity {
   }
 
   private hasWorkSignal(text: string): boolean {
-    let signal = this.workSignals.get(text)
-    if (signal === undefined) {
-      signal = this.findWorkSignal(text)
-      this.workSignals.set(text, signal)
-    }
-    return signal
+    return memo(this.workSignals, text, () => this.findWorkSignal(text))
   }
 
+  /** Cached by hasWorkSignal: keep it pure. */
   private findWorkSignal(text: string): boolean {
     const prose = this.turnProse(text)
     const plain = this.stripNoise(prose)
