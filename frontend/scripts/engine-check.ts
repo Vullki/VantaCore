@@ -659,20 +659,6 @@ check('E: a bare cluster is dropped whole, the others untouched and not renumber
 // Under budget nothing changes.
 check('E: under budget the capsule is unchanged', capNarrativeForTest(bareIn, storyChars(bareIn) + 100) === bareIn)
 
-// R30: real bullets go bottom-up. The lowest-ranked (last printed) cluster is trimmed to its floor before the next one up
-// loses any; placeholder lines carry nothing and go first. Every bullet below scores the same, so only the rule decides.
-const noFallback = (capsule: string): string => capsule.split('\n').filter((line) => line !== '- no high-signal detail lines isolated').join('\n')
-const upIn = capOf(capCluster(1, 'alpha', steps('alpha', 4)), capCluster(2, 'beta', steps('beta', 4)), capCluster(3, 'gamma', steps('gamma', 4)))
-const upOut = capNarrativeForTest(upIn, storyChars(noFallback(capOf(capCluster(1, 'alpha', steps('alpha', 4)), capCluster(2, 'beta', steps('beta', 4)), capCluster(3, 'gamma', steps('gamma', 2))))) + 5)
-check('E R30: three clusters over budget -> CLUSTER-03 trimmed to 2 before CLUSTER-01 loses any bullet', capShape(upOut) === '## [CLUSTER-01: tidal alpha] real=4 | ## [CLUSTER-02: tidal beta] real=4 | ## [CLUSTER-03: tidal gamma] real=2', capShape(upOut))
-const walkOut = capNarrativeForTest(upIn, storyChars(noFallback(capOf(capCluster(1, 'alpha', steps('alpha', 4)), capCluster(2, 'beta', steps('beta', 3)), capCluster(3, 'gamma', steps('gamma', 2))))) + 5)
-check('E R30: then CLUSTER-02 gives, CLUSTER-01 keeps all 4', capShape(walkOut) === '## [CLUSTER-01: tidal alpha] real=4 | ## [CLUSTER-02: tidal beta] real=3 | ## [CLUSTER-03: tidal gamma] real=2', capShape(walkOut))
-// Inside one cluster the old order holds: its detail-stream lines go before its list lines.
-const innerDetails = [capBullet('gamma', 11), capBullet('gamma', 12)]
-const innerIn = capOf(capCluster(1, 'alpha', steps('alpha', 4)), capCluster(2, 'gamma', steps('gamma', 2), innerDetails))
-const innerOut = capNarrativeForTest(innerIn, storyChars(noFallback(capOf(capCluster(1, 'alpha', steps('alpha', 4)), capCluster(2, 'gamma', steps('gamma', 2))))) + 5)
-check('E R30: inside a cluster detail lines still go before list lines', capShape(innerOut) === '## [CLUSTER-01: tidal alpha] real=4 | ## [CLUSTER-02: tidal gamma] real=2' && innerOut.includes('gamma gauge step 1 ') && innerOut.includes('gamma gauge step 2 '), capShape(innerOut))
-
 if (failures) {
   console.log(`\n${failures} check(s) failed`)
   process.exitCode = 1

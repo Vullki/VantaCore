@@ -3076,7 +3076,7 @@ export class Singularity {
       printed -= 1
     }
 
-    // Trim toward the floors of real bullets, the lowest-ranked cluster first, so higher-ranked clusters keep the most.
+    // Trim each cluster down toward its floor of real bullets, the lowest-scored line first.
     let guard = 0
     while (narrativeLength() > budget && guard < 5000) {
       const index = this.lowestBudgetLine(lines, clusterStart, fenced)
@@ -3119,7 +3119,7 @@ export class Singularity {
     return this.capNarrative(output, budget)
   }
 
-  /** The next cluster line to cut: any placeholder line, then real bullets bottom-up, never below a cluster's floor. */
+  /** The next cluster line to cut: a fallback line any time, a real bullet only while its cluster is above its floor. */
   private lowestBudgetLine(lines: string[], clusterStart: number, fenced: boolean[]): number {
     let section: 'detail' | 'list' | 'other' = 'other'
     let cluster = clusterStart
@@ -3153,20 +3153,13 @@ export class Singularity {
       if (section === 'detail') details.push({ index, score, cluster, fallback })
       else if (section === 'list') lists.push({ index, score, cluster, fallback })
     }
-    const lowest = (pool: Array<{ index: number; score: number }>): number =>
-      pool.sort((a, b) => a.score - b.score || a.index - b.index)[0].index
-    // Placeholder lines carry nothing: they go first, wherever they are.
-    const fallbacks = [...details, ...lists].filter((line) => line.fallback)
-    if (fallbacks.length) return lowest(fallbacks)
-    // Real bullets go bottom-up: the lowest-ranked (last printed) cluster still above its floor gives, in the old order
-    // inside it (its detail lines before its list lines, the lowest score first).
-    let target = -1
-    for (const line of [...details, ...lists]) {
-      if ((real.get(line.cluster) ?? 0) > CLUSTER_BULLET_FLOOR) target = Math.max(target, line.cluster)
-    }
-    if (target < 0) return -1
-    const targetDetails = details.filter((line) => line.cluster === target)
-    return lowest(targetDetails.length ? targetDetails : lists.filter((line) => line.cluster === target))
+    const cuttable = (line: { cluster: number; fallback: boolean }): boolean =>
+      line.fallback || (real.get(line.cluster) ?? 0) > CLUSTER_BULLET_FLOOR
+    const openDetails = details.filter(cuttable)
+    const pool = openDetails.length ? openDetails : lists.filter(cuttable)
+    if (!pool.length) return -1
+    pool.sort((a, b) => a.score - b.score || a.index - b.index)
+    return pool[0].index
   }
 }
 
