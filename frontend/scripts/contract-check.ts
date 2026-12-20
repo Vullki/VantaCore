@@ -135,6 +135,8 @@ const KEY_NOTE = [
 
 /** N1, N2 (mid). Contractions that must keep their "not". */
 const TRAP_NEGATIONS = 'The importer isn\'t merged and `tide-cache` didn\'t clear, so the feed retry hasn\'t run and is still pending.'
+/** N3-N5 (mid third). Capital and curly contractions, and "without". */
+const TRAP_CAPS = 'The importer ISN\'T merged and the cache DOESN’T clear. Never push without approval.'
 
 /** K1, K2 (mid). A Bash call whose description is a label, not the command; a Skill call; a plan update with a JSON result. */
 const TIDE_CHECK = 'npm run tide:check'
@@ -156,7 +158,9 @@ const PATH_WEEK1 = 'C:\\Users\\sam\\Projects\\tidal\\reports\\week-1.md'
 const PATH_PLAN = 'D:\\work\\tidal\\notes\\n-plan.md'
 const PATH_TEST = 'C:\\tmp\\tidal\\tests\\t1.test.ts'
 const PATH_WEEK2 = 'C:\\Users\\sam\\Projects\\tidal\\reports\\week-2.md'
-const TRAP_PATHS = `Saved three files: ${PATH_WEEK1} for the notes, ${PATH_PLAN} for the plan, and ${PATH_TEST} for the test.`
+const PATH_DOT_VER = 'C:\\Users\\sam\\tidal.v2\\notes\\plan.md'
+const PATH_DOT_GIT = 'C:\\repo\\tidal\\.git\\refs\\heads\\main'
+const TRAP_PATHS = `Saved three files: ${PATH_WEEK1} for the notes, ${PATH_PLAN} for the plan, and ${PATH_TEST} for the test. Also ${PATH_DOT_VER} and ${PATH_DOT_GIT}.`
 /** The export tool answers in JSON, so its path arrives JSON-escaped (doubled backslashes); the agent quotes that summary. */
 const EXPORT_JSON = `{"saved": "${PATH_WEEK2.replace(/\\/g, '\\\\')}", "rows": 40}`
 const TRAP_EXPORT_ECHO = `The export tool's JSON summary: \`${EXPORT_JSON}\``
@@ -245,6 +249,7 @@ export const contractSession = (): string => {
   rows.push(...toolRound('g-key', 'Write', { file_path: KEY_NOTE_PATH, content: KEY_NOTE }, `File created successfully at: ${KEY_NOTE_PATH}`, [], [text('Stored.')]))
   padding(2)
   rows.push(userRow('Where does the importer stand?'), assistantRow(text(TRAP_NEGATIONS)))
+  rows.push(userRow('And the caps version?'), assistantRow(text(TRAP_CAPS)))
   padding(6)
 
   // Late: padding only.
@@ -371,7 +376,7 @@ const guardFixture = (transcript: string): void => {
     if (ratio >= 0 && (ratio < from || ratio >= to)) problems.push(`${name} trap at ${(ratio * 100).toFixed(1)}%, want ${from * 100}-${to * 100}%: ${anchor.slice(0, 60)}`)
   }
   for (const anchor of [TRAP_NEXT_PUSH, TRAP_NEXT_FIX, ...EARLY_HARBOR_LINES, ...TIDECAST_LINES, ...IMPORTER_LINES, fillerLine(0), fillerLine(7)]) zone(anchor, 0, 0.33, 'early')
-  for (const anchor of [TRAP_RULES, TRAP_DESCRIPTIVE, TRAP_QUESTION, TRAP_NOT_NEXT, TRAP_LOCAL_COMMIT, TRAP_QUOTED_COMMIT_ASSISTANT, TRAP_QUOTED_COMMIT_USER, `exec: Bash ${TIDE_CHECK}`, TRAP_NEGATIONS, MEMORY_NOTE_PATH, CLAUDE_MD_PATH]) zone(anchor, 0.33, 0.66, 'mid')
+  for (const anchor of [TRAP_RULES, TRAP_DESCRIPTIVE, TRAP_QUESTION, TRAP_NOT_NEXT, TRAP_LOCAL_COMMIT, TRAP_QUOTED_COMMIT_ASSISTANT, TRAP_QUOTED_COMMIT_USER, `exec: Bash ${TIDE_CHECK}`, TRAP_NEGATIONS, TRAP_CAPS, MEMORY_NOTE_PATH, CLAUDE_MD_PATH]) zone(anchor, 0.33, 0.66, 'mid')
   for (const anchor of [...FINAL_HARBOR_LINES, TRAP_FIXED_OTHER, TRAP_PUSHED, TRAP_PATHS]) zone(anchor, 0.9, 1, 'final')
   if (!transcript.trimEnd().endsWith(LAST_REPLY)) problems.push('the session does not end with the last reply')
 
@@ -439,6 +444,15 @@ check('N1', 'no contraction lost its "not"', !brokenNegation.test(body), firstLi
 const importerMerged = body.split('\n').filter((line) => /importer/i.test(line) && /merged/i.test(line))
 const negated = (line: string): boolean => /\bnot\b|n['’]t\b/i.test(line)
 check('N2', 'every "importer ... merged" line keeps its negation (at least one such line)', importerMerged.length > 0 && importerMerged.every(negated), importerMerged.length ? importerMerged.filter((line) => !negated(line)).join('\n') : 'no line holds both "importer" and "merged"')
+
+// N3-N5: capital contractions, curly capitals and "without" keep their meaning.
+const brokenCaps = /\b(?:isn|didn|hasn|haven|doesn|wouldn|wasn|aren|couldn|shouldn|weren|hadn|don)\b(?!['’]t)/i
+check('N3', 'no capital contraction lost its "not" (ISN\'T, DOESN’T)', !brokenCaps.test(body), firstLine(body, brokenCaps))
+const capsLines = body.split('\n').filter((line) => /\bimporter\b/i.test(line) && /\bISN\b/i.test(line))
+check('N4', 'ISN\'T / DOESN’T line keeps its negation', /\bISN['’]T\b|\bIS\s+not\b/i.test(body) && /\bDOESN['’]T\b|\bDOES\s+not\b/i.test(body), capsLines.join('\n') || firstLine(body, /DOES|ISN/i))
+check('N5', '"Never push without approval" keeps "without"', /never push without approval/i.test(body), firstLine(body, /never push/i))
+// P6: dotted folders keep their letters.
+check('P6', 'dotted-folder paths intact (tidal.v2, .git)', body.includes(PATH_DOT_VER) && body.includes(PATH_DOT_GIT), linesWith(body, 'tidal.v2') + '\n' + linesWith(body, '.git'))
 
 // R: rules (and only rules) in DO NOT REPEAT.
 check('R1', 'rule "Never push without my word" kept', doNot.includes('Never push without my word'), doNot)

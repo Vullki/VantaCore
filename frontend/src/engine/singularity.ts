@@ -77,7 +77,7 @@ interface Evidence {
 // `\ttest_x.py` and `\tsuno-x` (the escaped tab of `\tests\test_x.py`).
 const JSON_ESCAPED_SEGMENT = /\\[nrt][A-Z]|\\t(?=test[_.-]|suno-)/
 
-const NEGATION_TERMS = new Set(['not', 'no', 'nor', 'never', 'cannot'])
+const NEGATION_TERMS = new Set(['not', 'no', 'nor', 'never', 'cannot', 'without'])
 
 const STOP_WORDS = new Set([
   'a', 'about', 'above', 'after', 'again', 'against', 'all', 'am', 'an', 'and',
@@ -774,8 +774,7 @@ export class Singularity {
   // A real Windows path is not a JSON string: its `\r`, `\n` and `\t` are folder
   // letters (`\reports`, `\notes`, `\tests`). Swap its backslashes for a
   // placeholder before any escape rule runs; normalizePath restores them last.
-  // Protected: a drive-rooted path with single backslashes (cut at an extension
-  // that an escaped newline follows), a JSON-escaped drive path (`C:\\Users\\x`,
+  // Protected: a drive-rooted path with single backslashes, a JSON-escaped drive path (`C:\\Users\\x`,
   // printed with single backslashes), and a relative path with a backslash that
   // ends in a file extension.
   private protectWindowsPaths(raw: string): string {
@@ -784,10 +783,7 @@ export class Singularity {
       .replace(/(?<![A-Za-z])[A-Za-z]:\\\\(?:[^\s"'<>|\\]+\\\\)*[^\s"'<>|\\]+/g, (token) => token.replace(/\\\\/g, '\uE000'))
       .replace(/(?<![A-Za-z])[A-Za-z]:\\(?!\\)[^\s"'<>|]*/g, (token) => {
         if (JSON_ESCAPED_SEGMENT.test(token)) return token
-        const cut = token.search(/\.[A-Za-z0-9]{1,5}(?=\\[nrt])/)
-        let end = cut >= 0 ? cut + token.slice(cut).match(/^\.[A-Za-z0-9]{1,5}/)![0].length : token.length
-        if (token[end - 1] === '\\') end -= 1
-        return token.slice(0, end).replace(/\\/g, '\uE000') + token.slice(end)
+        return token.replace(/\\/g, '\uE000')
       })
       .replace(/(?<![\w.\\/:\uE000-])[\w.-]+(?:\\[\w.-]+)+(?![\w.-])/g, (token) => (/\.[A-Za-z0-9]{1,5}$/.test(token) && !JSON_ESCAPED_SEGMENT.test(token) ? token.replace(/\\/g, '\uE000') : token))
   }
@@ -1233,7 +1229,7 @@ export class Singularity {
       .replace(/\bcan['’]t\b/gi, 'can not')
       .replace(/\bwon['’]t\b/gi, 'will not')
       .replace(/\bain['’]t\b/gi, 'is not')
-      .replace(/\b([A-Za-z]+)n['’]t\b/g, '$1 not')
+      .replace(/\b([A-Za-z]+)n['’]t\b/gi, '$1 not')
     working = this.normalizeKnownPhrases(working)
     working = working.replace(/https?:\/\/\S+/g, ' ')
     working = working.replace(/[^\w\s:./\\-]/g, ' ')
