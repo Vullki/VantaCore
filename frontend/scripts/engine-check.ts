@@ -790,7 +790,7 @@ check('E R33: a lone bare CLUSTER-01 stays (under budget untouched, over budget 
 
 // Ruling R37: in the line cut, detail lines and list lines compete in one pool, lowest score first; a tie still takes
 // a detail line before a list line, then print order. Raw multi-command shell lines under "important commands/files"
-// score 2 (a path); the final status line scores 7+3, the platforms line 2+3.
+// score 2 (a path); the final status line scores 7+3, the terminals line 2+3.
 const R37_COMMANDS = [
   '- cd "C:/Users/sam/Projects/tidal" && ls posts | grep wavlet-01',
   '- cd "C:/Users/sam/Projects/tidal/posts" && ls | grep -i rill && wc -l rill-03.md',
@@ -819,8 +819,8 @@ const r37Cluster = (commands: string[], details: string[]): string[] => [
 ]
 const r37Want = capOf(r37Cluster([], [R37_STATUS]))
 const r37Out = capNarrativeForTest(capOf(r37Cluster(R37_COMMANDS, [R37_PLATFORMS, R37_STATUS])), storyChars(r37Want) + 5)
-check('R37: the score-2 command lines go before the status line (7+3) and the platforms line (2+3)', r37Out.includes(R37_STATUS) && !R37_COMMANDS.some((line) => r37Out.includes(line)), capShape(r37Out))
-check('R37: lowest score first across sections: 6 command lines, then the platforms line, then nothing more', r37Out === r37Want, r37Out.split('\n').slice(capHead.length).join('\n'))
+check('R37: the score-2 command lines go before the status line (7+3) and the terminals line (2+3)', r37Out.includes(R37_STATUS) && !R37_COMMANDS.some((line) => r37Out.includes(line)), capShape(r37Out))
+check('R37: lowest score first across sections: 6 command lines, then the terminals line, then nothing more', r37Out === r37Want, r37Out.split('\n').slice(capHead.length).join('\n'))
 const r37TieWant = capOf(r37Cluster(R37_COMMANDS.slice(0, 2), [R37_STATUS]))
 const r37TieOut = capNarrativeForTest(capOf(r37Cluster(R37_COMMANDS.slice(0, 2), [R37_STATUS, R37_LOW_DETAIL])), storyChars(r37TieWant) + 5)
 check('R37: on a tie (2 and 2) a detail line still goes before a list line printed above it', r37TieOut === r37TieWant, r37TieOut.split('\n').slice(capHead.length).join('\n'))
