@@ -161,9 +161,21 @@ const PHRASE_REPLACEMENTS: Array<[RegExp, string]> = [
 
 const COMPLETED_PATTERN = /\b(completed?|done|fixed|already fixed|implemented|added|updated|created|committed|pushed|deployed|published|submitted|approved|resolved|closed|finished)\b/i
 const VERIFIED_PATTERN = /\b(verified|validated|tested|passed|confirmed|build succeeded|build passed|checks passed|works|live|screenshot|previewed)\b/i
-const PENDING_PATTERN = /\b(pending|open loop|todo|needs?|next|remaining|still|blocker|blocked|failed|error|waiting|review required|not done|must)\b/i
-const NEXT_PATTERN = /\b(next|continue|follow up|remaining|should now|likely step|where to continue|resume)\b/i
+// "needs" only as a verb ("needs to", "needs the …"), and no bare "next": "the next model needs most …" is not an open item.
+const PENDING_PATTERN = /\b(pending|open loop|todo|needs? (?:to|a|an|the|your|his|her|their|more|another|fixing|work|review)|remaining|still|blocker|blocked|failed|error|waiting|review required|not done|must)\b/i
+// Step markers only: a sentence-initial "Next", "next step/up/task/action", "I'll continue", "where to continue", "follow-up", "remaining".
+const NEXT_PATTERN = /^next\b|\bnext (?:step|up|task|action)s?\b|\b(?:I['’]ll|we['’]ll|will) (?:now |next )?(?:continue|resume)\b|\bwhere to continue\b|\bfollow[- ]up\b|\bremaining\b/i
+// Scoring only (signalScore); the rules bucket uses IMPERATIVE_RULE_PATTERN.
 const DO_NOT_PATTERN = /(?:\b(?:do not|don't|dont|keep same|same layout|same color|do not redesign|do not touch|do not repeat|without changing|no redesign)\b|(?:^|[:;.!?\-–—]\s*|\b(?:we|you|i|must|should|will|to)\s+)never\b)/i
+// A rule: an imperative at sentence start or right after a colon ("Saved to memory (x): Never …"), or a modal with a negation.
+// A list bullet may sit before it; "never mind" is an idiom, not a rule.
+const IMPERATIVE_RULE_PATTERN = /(?:^|:\s*)(?:[-*•]+\s*)?(?:please |and |rule: )?(?:do not|don['’]t|dont|never(?!\s+mind\b)|always)\b|\b(?:must|should|shall)\s+(?:not|never)\b/i
+// The rule words themselves; a rule needs a body beyond them ("dont dont dont" is not a rule).
+const RULE_MARKER_WORDS = /\b(?:please|and|rule|do|not|don['’]?t|never|always|must|should|shall)\b/gi
+// Waiting on someone's word; checked before decisions, so "the merge is your call" is open, not decided.
+const CALL_PENDING_PATTERN = /\bis (?:your|his|her|their|my) call\b|\bstays (?:your|his|her|their) call\b/i
+// Pending items that need no artifact: they say plainly what is still open.
+const OPEN_ITEM_PATTERN = /\b(?:pending|open loop|todo|to do|waiting (?:on|for)|blocked|blocker|not done|not (?:yet )?(?:merged|pushed|deployed|published|released|tested)|still (?:open|pending|waiting|needs|to)|is (?:your|his|her|their|my) call|needs? (?:your|his|her) (?:ok|go|word|decision|answer|review)|remaining)\b/i
 const DECISION_PATTERN = /\b(decided|decision|chose|agreed|rejected|switched|will use|we(?:'ll| will)? keep|going with|(?:my|his|her|their|your) call)\b/i
 const SIGNAL_PATTERN = /\b(user wants|agent should|already fixed|verified|pending|next|blocked|passed|failed|commit|pushed|deployed|do not|todo|remaining|open loop)\b/i
 
@@ -1005,7 +1017,7 @@ export class Singularity {
 
       for (const sentence of this.evidenceSentences(source)) {
         const bucket = this.classifyEvidence(sentence)
-        if (!bucket) continue
+        if (!bucket || !this.admitsEvidence(bucket, sentence)) continue
         const line = `[${segment.marker}] ${sentence}`
         if (bucket === 'completed') completed.push(line)
         else if (bucket === 'verified') verified.push(line)
@@ -2095,19 +2107,31 @@ export class Singularity {
     return cleaned
       .split(/(?<=[.!?])\s+/)
       .map((sentence) => this.cleanEvidenceLine(sentence, 220))
-      .filter((sentence) => sentence.length >= 12 && this.hasWorkSignal(sentence) && !/\bresult:\s*[[{]/i.test(sentence))
+      .filter((sentence) => sentence.length >= 12 && !/\bresult:\s*[[{]/i.test(sentence))
   }
 
   /** Public for classifyForTest only. */
   classifyEvidence(sentence: string): 'completed' | 'verified' | 'pending' | 'next' | 'doNot' | 'decisions' | null {
     if (/^\s*exec:/i.test(sentence) || /^\s*\{/.test(sentence)) return null
-    if (DO_NOT_PATTERN.test(sentence)) return 'doNot'
+    // Questions, narration before a tool call ("Checking X next:") and insight blocks are never evidence.
+    if (/[?:]["'’”)*_\]]*\s*$/.test(sentence) || sentence.includes('★')) return null
+    if (IMPERATIVE_RULE_PATTERN.test(sentence)) return 'doNot'
+    if (CALL_PENDING_PATTERN.test(sentence)) return 'pending'
     if (DECISION_PATTERN.test(sentence)) return 'decisions'
     if (NEXT_PATTERN.test(sentence)) return 'next'
     if (PENDING_PATTERN.test(sentence)) return 'pending'
     if (VERIFIED_PATTERN.test(sentence)) return 'verified'
     if (COMPLETED_PATTERN.test(sentence)) return 'completed'
     return null
+  }
+
+  /** Rules, decisions, next steps and plainly open items stand on their own; other pending items and done work need an artifact. */
+  private admitsEvidence(bucket: NonNullable<ReturnType<Singularity['classifyEvidence']>>, sentence: string): boolean {
+    if (bucket === 'completed' || bucket === 'verified') return this.hasWorkSignal(sentence)
+    if (bucket === 'pending' && !OPEN_ITEM_PATTERN.test(sentence)) return this.hasWorkSignal(sentence)
+    if (bucket === 'doNot' && !/\p{L}{3,}/u.test(sentence.replace(RULE_MARKER_WORDS, ' '))) return false
+    // With no artifact to vouch for it, an affectionate line ("Always together.") is never evidence.
+    return !this.isEmotionalNoise(sentence)
   }
 
   private renderStopPoint(text: string): string[] {
@@ -2226,6 +2250,8 @@ export class Singularity {
     if (/`[^`\n]*[-_./\\][^`\n]*`/.test(plain)) return true
     if (/`[^`\n]*[0-9a-f]{7,40}[^`\n]*`/i.test(plain)) return true
     if (/`[^`\n]*\w+\([^`\n]*\)[^`\n]*`/.test(plain)) return true
+    if (/\b(?:PR|pull request|issue)\s*#\d+\b/i.test(plain) || /(?<!&)#\d{1,6}\b/.test(plain)) return true
+    if (/\bv?\d+\.\d+\.\d+\b/.test(plain)) return true
     return false
   }
 

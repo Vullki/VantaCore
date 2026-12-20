@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { classifyForTest, narrativeBudget, NON_CODE_MARKER_FOR_TEST, printUsedEntriesForTest, Singularity } from '../src/engine/singularity.ts'
-import { bodyOutsideDictionary, clusterDetailLines, nonCodeDictionaryChars, printedNonCodeIds, sessionMapOf, storyChars } from './capsule-helpers.ts'
+import { bodyOutsideDictionary, clusterDetailLines, nonCodeDictionaryChars, printedNonCodeIds, sectionOf, sessionMapOf, storyChars } from './capsule-helpers.ts'
 
 let failures = 0
 const check = (name: string, ok: boolean, detail = ''): void => {
@@ -147,6 +147,49 @@ check('decision phrasing', classifyForTest('Decision: we keep ReportLab.') === '
 check('his call', classifyForTest('His call: not now on connecting the harbor feed.') === 'decisions')
 check('never is a rule', classifyForTest('Never start building before the music is in.') === 'doNot')
 check('tool lines ignored', classifyForTest('exec: Bash git status') === null)
+
+// Evidence buckets: imperative rules, "is your call" waits on someone, questions and narration are never evidence.
+check('imperative never is a rule', classifyForTest('Never push without my word.') === 'doNot')
+check('imperative always is a rule', classifyForTest('Always run `npm run tide:check` before every commit.') === 'doNot')
+check('a rule right after a colon is a rule', classifyForTest('Saved to memory (CLAUDE.md): Always run the checks before every commit.') === 'doNot')
+check('a bulleted rule after a colon is a rule', classifyForTest('Saved to memory (CLAUDE.md): - Never push without his word.') === 'doNot')
+check('a curly don’t is a rule', classifyForTest('Don’t rename the tide tables.') === 'doNot')
+check('"never mind" is not a rule', classifyForTest('Never mind, the gauge reads fine now.') !== 'doNot')
+check('descriptive "don\'t touch" is not a rule', classifyForTest('The two reader changes don\'t touch `singularity.ts`.') !== 'doNot', `got ${classifyForTest('The two reader changes don\'t touch `singularity.ts`.')}`)
+check('a question is never evidence', classifyForTest('Do you recommend we keep it?') === null, `got ${classifyForTest('Do you recommend we keep it?')}`)
+check('narration before a tool call is never evidence', classifyForTest('Checking the stop point next:') === null, `got ${classifyForTest('Checking the stop point next:')}`)
+check('a memory header alone is never evidence', classifyForTest('Saved to memory (deploys.md):') === null, `got ${classifyForTest('Saved to memory (deploys.md):')}`)
+check('"is your call" is pending', classifyForTest('The merge of PR #7 is your call.') === 'pending', `got ${classifyForTest('The merge of PR #7 is your call.')}`)
+check('decided is a decision', classifyForTest('We decided to keep the hourly cache.') === 'decisions')
+check('"the next model needs" is not a next step', classifyForTest('The part the next model needs most has a fixed limit.') !== 'next', `got ${classifyForTest('The part the next model needs most has a fixed limit.')}`)
+
+// Admission by bucket, end to end: rules, decisions and open items need no artifact; completed work still does.
+const admissionInput = (): string => {
+  const turns: string[] = []
+  for (let index = 0; index < 24; index += 1) {
+    turns.push(`User:\nRead station ${index}.`, `Assistant:\nStation ${index} sits at ${100 + index} cm in tidal/data/station-${index}.csv, inside the band for that hour.`)
+    if (index === 8) turns.push('User:\nSave the Friday rule to memory.', 'Assistant:\nSaved to memory (deploys.md):\nNo Friday deploys.\nNever deploy on Fridays.')
+    if (index === 12) turns.push('User:\nWe decided to keep the hourly cache. Where does the importer stand?', 'Assistant:\nThe importer is still not merged. Waiting on the harbor team for the feed key. Shipping the beta is your call. It still feels slow. Done with the review. Pushed and opened PR #12 for the cache.')
+    if (index === 20) turns.push('User:\nAlways together.', 'User:\ndont dont dont dont dont dont dont dont', 'User:\nNever mind, the gauge reads fine now.')
+  }
+  return `${turns.join('\n\n')}\n`
+}
+const admission = new Singularity().process(admissionInput()).compressed
+const admissionRules = sectionOf(admission, '## DO NOT REPEAT')
+const admissionDecisions = sectionOf(admission, '## DECISION LOG')
+const admissionState = sectionOf(admission, '## CURRENT FINAL STATE')
+const admissionCompleted = /completed:\n([\s\S]*?)\nverified:/.exec(admissionState)?.[1] ?? ''
+// Open items show in the pending / next groups or in OPEN LOOPS (OPEN LOOPS skips lines the groups already show).
+const admissionOpen = `${/pending:\n([\s\S]*?)$/.exec(admissionState)?.[1] ?? ''}\n${sectionOf(admission, '## OPEN LOOPS')}`
+check('admission: fixture is compressed, not passed through', admission.includes('## DO NOT REPEAT'), admission.slice(0, 200))
+check('admission: a memory-part rule reaches DO NOT REPEAT', admissionRules.includes('Never deploy on Fridays.'), admissionRules)
+check('admission: no rule line ends at the memory header', !/Saved to memory \(deploys\.md\):\s*$/m.test(admissionRules), admissionRules)
+check('admission: affection, a bare marker and "never mind" are not rules', !/Always together|dont dont|Never mind/i.test(admissionRules), admissionRules)
+check('admission: a decision with no artifact reaches the DECISION LOG', admissionDecisions.includes('We decided to keep the hourly cache.'), admissionDecisions)
+check('admission: open items with no artifact reach pending / OPEN LOOPS', ['The importer is still not merged.', 'Waiting on the harbor team for the feed key.', 'Shipping the beta is your call.'].every((item) => admissionOpen.includes(item)), admissionOpen)
+check('admission: a loose "still" with no artifact stays out of pending / OPEN LOOPS', !admissionOpen.includes('It still feels slow.'), admissionOpen)
+check('admission: completed work with a PR number is admitted', admissionCompleted.includes('Pushed and opened PR #12 for the cache.'), admissionCompleted)
+check('admission: completed work with no artifact stays out', !admissionCompleted.includes('Done with the review.'), admissionCompleted)
 
 // Topic names come from real subjects, not filler words.
 const fillerMap = sessionMapOf(new Singularity().process(read('fixtures/engine/topics-filler.txt')).compressed).toLowerCase()
