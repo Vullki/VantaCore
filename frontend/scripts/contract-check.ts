@@ -371,7 +371,7 @@ const guardFixture = (transcript: string): void => {
     if (ratio >= 0 && (ratio < from || ratio >= to)) problems.push(`${name} trap at ${(ratio * 100).toFixed(1)}%, want ${from * 100}-${to * 100}%: ${anchor.slice(0, 60)}`)
   }
   for (const anchor of [TRAP_NEXT_PUSH, TRAP_NEXT_FIX, ...EARLY_HARBOR_LINES, ...TIDECAST_LINES, ...IMPORTER_LINES, fillerLine(0), fillerLine(7)]) zone(anchor, 0, 0.33, 'early')
-  for (const anchor of [TRAP_RULES, TRAP_DESCRIPTIVE, TRAP_QUESTION, TRAP_NOT_NEXT, TRAP_LOCAL_COMMIT, TRAP_QUOTED_COMMIT_ASSISTANT, TRAP_QUOTED_COMMIT_USER, 'exec: Bash List files', TRAP_NEGATIONS, MEMORY_NOTE_PATH, CLAUDE_MD_PATH]) zone(anchor, 0.33, 0.66, 'mid')
+  for (const anchor of [TRAP_RULES, TRAP_DESCRIPTIVE, TRAP_QUESTION, TRAP_NOT_NEXT, TRAP_LOCAL_COMMIT, TRAP_QUOTED_COMMIT_ASSISTANT, TRAP_QUOTED_COMMIT_USER, `exec: Bash ${TIDE_CHECK}`, TRAP_NEGATIONS, MEMORY_NOTE_PATH, CLAUDE_MD_PATH]) zone(anchor, 0.33, 0.66, 'mid')
   for (const anchor of [...FINAL_HARBOR_LINES, TRAP_FIXED_OTHER, TRAP_PUSHED, TRAP_PATHS]) zone(anchor, 0.9, 1, 'final')
   if (!transcript.trimEnd().endsWith(LAST_REPLY)) problems.push('the session does not end with the last reply')
 
