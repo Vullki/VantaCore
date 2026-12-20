@@ -72,6 +72,13 @@ interface Evidence {
   artifacts: string[]
 }
 
+// `\nUsers`, `\tDesktop`: an escape letter glued to a capitalised segment is a
+// JSON escape in front of a name, not a folder that starts with n, r or t. So are
+// `\ttest_x.py` and `\tsuno-x` (the escaped tab of `\tests\test_x.py`).
+const JSON_ESCAPED_SEGMENT = /\\[nrt][A-Z]|\\t(?=test[_.-]|suno-)/
+
+const NEGATION_TERMS = new Set(['not', 'no', 'nor', 'never', 'cannot'])
+
 const STOP_WORDS = new Set([
   'a', 'about', 'above', 'after', 'again', 'against', 'all', 'am', 'an', 'and',
   'any', 'are', 'as', 'at', 'be', 'because', 'been', 'before', 'being', 'below',
@@ -750,7 +757,7 @@ export class Singularity {
   // is a separator only when the next character continues the path. An escape
   // before a space is a newline in prose, not a slash.
   private normalizePath(raw: string): string {
-    return raw
+    return this.protectWindowsPaths(raw)
       .replace(/\\r\\n(?=[A-Za-z0-9_])/g, '/')
       .replace(/\\r\\n/g, ' ')
       .replace(/\\\\/g, '/')
@@ -761,6 +768,28 @@ export class Singularity {
       .replace(/\\t/g, ' ')
       .replace(/\\r/g, ' ')
       .replace(/\\"/g, '"')
+      .replace(/\uE000/g, '\\')
+  }
+
+  // A real Windows path is not a JSON string: its `\r`, `\n` and `\t` are folder
+  // letters (`\reports`, `\notes`, `\tests`). Swap its backslashes for a
+  // placeholder before any escape rule runs; normalizePath restores them last.
+  // Protected: a drive-rooted path with single backslashes (cut at an extension
+  // that an escaped newline follows), a JSON-escaped drive path (`C:\\Users\\x`,
+  // printed with single backslashes), and a relative path with a backslash that
+  // ends in a file extension.
+  private protectWindowsPaths(raw: string): string {
+    if (!raw.includes('\\')) return raw
+    return raw
+      .replace(/(?<![A-Za-z])[A-Za-z]:\\\\(?:[^\s"'<>|\\]+\\\\)*[^\s"'<>|\\]+/g, (token) => token.replace(/\\\\/g, '\uE000'))
+      .replace(/(?<![A-Za-z])[A-Za-z]:\\(?!\\)[^\s"'<>|]*/g, (token) => {
+        if (JSON_ESCAPED_SEGMENT.test(token)) return token
+        const cut = token.search(/\.[A-Za-z0-9]{1,5}(?=\\[nrt])/)
+        let end = cut >= 0 ? cut + token.slice(cut).match(/^\.[A-Za-z0-9]{1,5}/)![0].length : token.length
+        if (token[end - 1] === '\\') end -= 1
+        return token.slice(0, end).replace(/\\/g, '\uE000') + token.slice(end)
+      })
+      .replace(/(?<![\w.\\/:\uE000-])[\w.-]+(?:\\[\w.-]+)+(?![\w.-])/g, (token) => (/\.[A-Za-z0-9]{1,5}$/.test(token) && !JSON_ESCAPED_SEGMENT.test(token) ? token.replace(/\\/g, '\uE000') : token))
   }
 
   private restoreChoppedSegment(part: string): string {
@@ -1200,6 +1229,11 @@ export class Singularity {
       return ` ${key} `
     })
 
+    working = working
+      .replace(/\bcan['’]t\b/gi, 'can not')
+      .replace(/\bwon['’]t\b/gi, 'will not')
+      .replace(/\bain['’]t\b/gi, 'is not')
+      .replace(/\b([A-Za-z]+)n['’]t\b/g, '$1 not')
     working = this.normalizeKnownPhrases(working)
     working = working.replace(/https?:\/\/\S+/g, ' ')
     working = working.replace(/[^\w\s:./\\-]/g, ' ')
@@ -1220,6 +1254,7 @@ export class Singularity {
 
       const keep =
         CONTINUITY_TERMS.has(normalized) ||
+        NEGATION_TERMS.has(normalized) ||
         TECH_LANG_NAMES.has(normalized) ||
         /[A-Za-z]:\\|\/|\\|\.[A-Za-z0-9]{2,5}$/.test(raw) ||
         /^[A-Z]{2,}$/.test(raw) ||
@@ -1229,7 +1264,7 @@ export class Singularity {
         continue
       }
 
-      if (seen.has(normalized)) continue
+      if (seen.has(normalized) && !NEGATION_TERMS.has(normalized)) continue
       seen.add(normalized)
       words.push(keep ? raw : normalized)
       if (words.length >= 48) break
