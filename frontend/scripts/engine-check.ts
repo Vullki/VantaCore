@@ -553,6 +553,30 @@ check('push shape: a forced update "a...b main -> main" lists the right side', f
 const agentThenProse = commitsOf(toolTurns('exec: Agent review the diff\n{"ok":true,"tool":"Agent","summary":"Looks fine."}', 'I committed cccc333 earlier.'))
 check('R23: prose after an Agent part (blank line between) is not subagent output', !agentThenProse.includes('cccc333'), agentThenProse)
 
+const keyCommandsOf = (transcript: string): string[] => {
+  const capsule = new Singularity().process(`${commitFiller}\n\n${transcript}`).compressed
+  const start = capsule.indexOf('## KEY COMMANDS')
+  if (start < 0) return []
+  const rest = capsule.slice(start).split('\n').slice(1)
+  const end = rest.findIndex((line) => line.startsWith('## '))
+  return (end < 0 ? rest : rest.slice(0, end)).filter((line) => line.startsWith('- ')).map((line) => line.slice(2))
+}
+const keySession = toolTurns(
+  'exec: Bash npm run tide:check\n{"ok":true,"tool":"Bash","summary":"12 passed"}',
+  'exec: WebFetch https://tidal.example.com/docs/feed\n{"ok":true,"tool":"WebFetch","summary":"page text"}',
+  'exec: Grep retryFeed\n{"ok":true,"tool":"Grep","summary":"3 matches"}',
+  'exec: Bash List the station files\n{"ok":true,"tool":"Bash","summary":"ok"}',
+  'exec: Skill superpowers:brainstorming\n{"ok":true,"tool":"Skill","summary":"loaded"}',
+  'exec: mcp__ccd_turn__update_plan\n{"ok":true,"tool":"mcp__ccd_turn__update_plan","summary":"{\\"ok\\":true,\\"steps\\":2}"}',
+)
+const keyLines = keyCommandsOf(keySession)
+check('K: a command target is listed alone, without the tool name', keyLines.includes('npm run tide:check'), keyLines.join(' | '))
+check('K: a URL target is listed', keyLines.includes('https://tidal.example.com/docs/feed'), keyLines.join(' | '))
+const fileCapsule = new Singularity().process(`${commitFiller}\n\n${toolTurns('exec: Read tidal/src/tidecast/feed.ts\n{"ok":true,"tool":"Read","summary":"ok"}')}`).compressed
+check('K: a file target shows as the path, never "Read <path>"', fileCapsule.includes('- tidal/src/tidecast/feed.ts') && !fileCapsule.includes('Read tidal/src/tidecast/feed.ts'), fileCapsule.slice(0, 400))
+check('K: the exec match stops at its line (no result JSON)', !keyLines.some((line) => line.includes('{"ok"') || line.includes('"tool"')), keyLines.join(' | '))
+check('K: label, skill, plan and Grep-pattern calls give no line', !keyLines.some((line) => /List the station|brainstorming|update_plan|retryFeed|^(?:Bash|Skill|Grep|Read)\b/.test(line)), keyLines.join(' | '))
+
 if (failures) {
   console.log(`\n${failures} check(s) failed`)
   process.exitCode = 1

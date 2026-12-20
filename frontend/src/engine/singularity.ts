@@ -1312,14 +1312,19 @@ export class Singularity {
     return true
   }
 
+  // KEY COMMANDS lists what was run or opened: a command, a file path or a link, shown alone.
+  // A label (a Bash description), a skill name, a plan tool or an empty target gives no line.
   private toolCallSummary(text: string): string {
-    const name = text.match(/\b(run_command|read_file|write_file|search_files|apply_patch|execute_command|list_dir)\b/i)?.[1]
     const quoted = text.match(/"(?:path|file_path|command|cmd)"\s*:\s*"((?:\\.|[^"\\]){1,120})"/)?.[1]
     const inline = text.match(/\b(?:read_file|write_file|apply_patch|run_command)\s+([^\s"{]{1,120})/)?.[1]
-    const exec = text.match(/^exec:\s+(\S+(?:\s+\S+)?)/im)?.[1]
-    const target = this.cleanDisplayPath((quoted ?? inline ?? exec ?? '').replace(/\\"/g, '"'))
-    const line = [name, target].filter((part) => Boolean(part)).join(' ').replace(/\s+/g, ' ').trim()
-    return (line || 'tool call').slice(0, 160)
+    const execLine = text.match(/^exec:[ \t]+(.+)$/im)?.[1]
+    const execTarget = execLine?.replace(/^\S+[ \t]*/, '')
+    const raw = (quoted ?? inline ?? execTarget ?? '').replace(/\\"/g, '"').replace(/\s+/g, ' ').trim()
+    const target = /\s/.test(raw) ? raw : this.cleanDisplayPath(raw)
+    if (!target) return ''
+    const isLink = /^https?:\/\/\S+$/i.test(target)
+    if (!isLink && !this.looksLikeCommand(target) && !this.pathHits(target).length && !this.isCodeOrConfigFile(target)) return ''
+    return target.slice(0, 160)
   }
 
   private stripToolPayloads(text: string): { prose: string; summaries: string[] } {
