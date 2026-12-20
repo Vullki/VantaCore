@@ -12,7 +12,11 @@ const KINDS = new Set(['user', 'assistant', 'attachment'])
 const DETECT_LINES = 2000
 const DETECT_CHARS = 4 * 1024 * 1024
 const DETECT_HITS = 3
-const TARGET_KEYS = ['description', 'file_path', 'command', 'pattern', 'url', 'query', 'skill']
+const TARGET_KEYS = ['command', 'file_path', 'pattern', 'url', 'query', 'skill']
+const MEMORY_CHARS = 1500
+const MEMORY_BASENAMES = new Set(['claude.md', 'claude.local.md', 'agents.md', 'memory.md'])
+const MEMORY_PATH = /\/\.claude\/(?:projects\/[^/]+\/memory\/[^/]+|memory)\.md$/i
+const INSIGHT = /^[ \t]*`?★ Insight[^\n]*\n[\s\S]*?^[ \t]*`?─{10,}`?[ \t]*(?:\n|$)/gm
 const TARGET_CHARS = 140
 const SUMMARY_CHARS = 200
 const REMINDER = /<(system-reminder|task-notification|command-name|command-message|command-args|local-command-stdout)[^>]*>[\s\S]*?<\/\1>|<(ide_[a-z_]+)[^>]*>[\s\S]*?<\/\2>|^[ \t]*\[Request interrupted by user(?: for tool use)?\][ \t]*$/gm
@@ -98,6 +102,38 @@ const toolTarget = (input: unknown): string => {
   return ''
 }
 
+export const isMemoryFile = (path: string): boolean => {
+  const flat = path.replace(/\\/g, '/')
+  return MEMORY_BASENAMES.has((flat.split('/').pop() ?? '').toLowerCase()) || MEMORY_PATH.test(flat)
+}
+
+// What an agent writes into a memory file: the saved text, minus YAML frontmatter, with the note's description as the first line.
+const memoryBody = (raw: string): string => {
+  let text = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
+  let description = ''
+  const front = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text)
+  if (front) {
+    const found = /^description:[ \t]*(.*)$/m.exec(front[1])
+    description = (found?.[1] ?? '').trim().replace(/^(["'])([\s\S]*)\1$/, '$2').trim()
+    if (description && !/[.!?]$/.test(description)) description += '.'
+    text = text.slice(front[0].length)
+  }
+  const body = [description, text.trim()].filter(Boolean).join('\n')
+  return body.length <= MEMORY_CHARS ? body : `${body.slice(0, MEMORY_CHARS)} …`
+}
+
+const memoryWrite = (name: string, input: unknown): { base: string; body: string } | undefined => {
+  if (!isObject(input) || typeof input.file_path !== 'string' || !isMemoryFile(input.file_path)) return undefined
+  let raw = ''
+  if (name === 'Write' && typeof input.content === 'string') raw = input.content
+  else if (name === 'Edit' && typeof input.new_string === 'string') raw = input.new_string
+  else if (name === 'MultiEdit' && Array.isArray(input.edits)) {
+    raw = input.edits.map((edit) => (isObject(edit) && typeof edit.new_string === 'string' ? edit.new_string : '')).filter(Boolean).join('\n')
+  }
+  const body = memoryBody(raw)
+  return body ? { base: input.file_path.replace(/\\/g, '/').split('/').pop() ?? '', body } : undefined
+}
+
 const resultSummary = (block: Json): string => {
   const parts: string[] = []
   let images = 0
@@ -157,13 +193,16 @@ export const claudeCodeJsonlToTranscript = (text: string): { transcript: string;
       for (const block of content) {
         if (!isObject(block)) continue
         if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
-          turn('assistant').push({ text: block.text.trim() })
+          const prose = block.text.replace(INSIGHT, '').trim()
+          if (prose) turn('assistant').push({ text: prose })
         } else if (block.type === 'tool_use') {
           const name = typeof block.name === 'string' ? block.name : 'tool'
           const target = toolTarget(block.input)
           const part: Part = { text: `exec: ${name}${target ? ` ${target}` : ''}`, toolName: name }
           if (typeof block.id === 'string') { part.toolId = block.id; openCalls.set(block.id, part) }
           turn('assistant').push(part)
+          const saved = memoryWrite(name, block.input)
+          if (saved) turn('assistant').push({ text: `Saved to memory (${saved.base}):\n${saved.body}` })
           stats.toolCalls += 1
         }
       }

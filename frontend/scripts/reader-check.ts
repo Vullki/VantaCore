@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Singularity } from '../src/engine/singularity.ts'
 import { prepareInput } from '../src/engine/prepareInput.ts'
-import { claudeCodeJsonlToTranscript, isClaudeCodeJsonl } from '../src/engine/readers/claudeCodeJsonl.ts'
+import { claudeCodeJsonlToTranscript, isClaudeCodeJsonl, isMemoryFile } from '../src/engine/readers/claudeCodeJsonl.ts'
 import { stopField } from './capsule-helpers.ts'
 
 const fixture = readFileSync(join(process.cwd(), 'fixtures/readers/claude-code-session.jsonl'), 'utf8')
@@ -61,7 +61,7 @@ check('task notification line stripped', !transcript.includes('bg-7') && !transc
 check('no reminders', !transcript.includes('system-reminder') && !transcript.includes('Internal reminder'))
 const dropped = ['SECRET-THINKING-TEXT', 'SIDECHAIN-TEXT', 'COMPACT-TEXT', 'META-TEXT', 'NOT-HUMAN-TEXT', 'background job finished', 'Do not commit secrets']
 check('no thinking, sidechain, compact summary, meta, notification, schema', !dropped.some((s) => transcript.includes(s)), dropped.filter((s) => transcript.includes(s)).join(', '))
-check('tool call shape', transcript.includes('exec: Bash Run the full test suite\n{"ok":true,"tool":"Bash","summary":"all 12 tests passed"}'))
+check('tool call shape', transcript.includes('exec: Bash npm test\n{"ok":true,"tool":"Bash","summary":"all 12 tests passed"}'))
 check('error result is ok:false and JSON stays valid', transcript.split('\n').filter((l) => l.startsWith('{"ok"')).every((l) => { try { JSON.parse(l); return true } catch { return false } }) && transcript.includes('"ok":false'))
 check('screenshot marker', transcript.includes('[1 screenshot]'))
 check('cut last line skipped', stats.skippedLines >= 1, JSON.stringify(stats))
@@ -112,6 +112,34 @@ check('emptied user turns are skipped', harnessResult.transcript.endsWith('KEEP-
 const harnessPrepared = prepareInput(`${earlierWork()}\n${harness}`)
 const harnessStop = new Singularity().process(harnessPrepared.text).compressed
 check('synthetic line is not the last assistant reply', !stopField(harnessStop, 'last assistant reply:').includes('SYNTHETIC') && !stopField(harnessStop, 'last assistant reply:').includes('API Error'), stopField(harnessStop, 'last assistant reply:'))
+
+
+// M: memory-file writes keep their text, insight blocks go, tool targets name the real command.
+const toolRows = (name: string, input: unknown, text = ''): string => [
+  row({ type: 'assistant', sessionId: S, message: { role: 'assistant', content: [...(text ? [{ type: 'text', text }] : []), { type: 'tool_use', id: 'm1', name, input }] } }),
+  userRow([{ type: 'tool_result', tool_use_id: 'm1', content: 'ok' }]),
+].join('\n')
+const memNote = '---\nname: feedback-x\ndescription: Deploy rule\ntype: feedback\n---\nNever deploy on Fridays.\n'
+const memWrite = claudeCodeJsonlToTranscript(toolRows('Write', { file_path: 'C:\\Users\\x\\.claude\\projects\\p\\memory\\feedback-x.md', content: memNote })).transcript
+check('memory write kept', memWrite.includes('Saved to memory (feedback-x.md):\nDeploy rule.\nNever deploy on Fridays.') && !memWrite.includes('type: feedback') && !memWrite.includes('---'), memWrite)
+const memEdit = claudeCodeJsonlToTranscript(toolRows('Edit', { file_path: '/repo/CLAUDE.md', old_string: 'a', new_string: 'Always run the tide check.' })).transcript
+check('memory edit kept', memEdit.includes('Saved to memory (CLAUDE.md):\nAlways run the tide check.'), memEdit)
+const memMulti = claudeCodeJsonlToTranscript(toolRows('MultiEdit', { file_path: '/repo/AGENTS.md', edits: [{ old_string: 'a', new_string: 'First rule.' }, { old_string: 'b', new_string: 'Second rule.' }] })).transcript
+check('memory multiedit kept', memMulti.includes('Saved to memory (AGENTS.md):\nFirst rule.\nSecond rule.'), memMulti)
+const memBig = claudeCodeJsonlToTranscript(toolRows('Write', { file_path: '/repo/CLAUDE.md', content: 'x'.repeat(50000) })).transcript
+const bigBody = memBig.split('Saved to memory (CLAUDE.md):\n')[1]?.split('\n')[0] ?? ''
+check('memory cap', bigBody.length === 1502 && bigBody.endsWith(' …') && bigBody.startsWith('xxx'), `len=${bigBody.length}`)
+const plainWrite = claudeCodeJsonlToTranscript(toolRows('Write', { file_path: 'src/a.ts', content: 'PLAIN-FILE-BODY const a = 1' })).transcript
+check('non-memory write dropped', plainWrite.includes('exec: Write src/a.ts') && !plainWrite.includes('PLAIN-FILE-BODY') && !plainWrite.includes('Saved to memory'), plainWrite)
+const memoryCases: Array<[string, boolean]> = [
+  ['C:\\Users\\x\\.claude\\memory.md', true], ['/home/x/.claude/projects/p/memory/n.md', true], ['D:\\repo\\CLAUDE.md', true], ['AGENTS.md', true],
+  ['docs/memory-notes.md', false], ['src/claude.ts', false], ['/home/x/.claude/settings.json', false],
+]
+const memoryBad = memoryCases.filter(([path, want]) => isMemoryFile(path) !== want).map(([path]) => path)
+check('isMemoryFile table', memoryBad.length === 0, memoryBad.join(', '))
+const insightText = 'Before the block.\n`★ Insight ─────────────────────────────────────`\nINSIGHT-BODY teaching text\n`─────────────────────────────────────────────────`\nAfter the block.'
+const insightOut = claudeCodeJsonlToTranscript(toolRows('Read', { file_path: 'a.md' }, insightText)).transcript
+check('insight dropped', !insightOut.includes('Insight') && !insightOut.includes('INSIGHT-BODY') && insightOut.includes('Before the block.') && insightOut.includes('After the block.'), insightOut)
 
 // H: fact-score known answer. Real script, tiny input, exact count, one bad fact rejected.
 const scratch = mkdtempSync(join(tmpdir(), 'fact-check-'))
