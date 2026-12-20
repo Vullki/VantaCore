@@ -172,6 +172,11 @@ const PHRASE_REPLACEMENTS: Array<[RegExp, string]> = [
 ]
 
 const COMPLETED_PATTERN = /\b(completed?|done|fixed|already fixed|implemented|added|updated|created|committed|pushed|deployed|published|submitted|approved|resolved|closed|finished)\b/i
+// More past forms of the supersession verbs. They double as adjectives ("the built bundle", "a sent folder"), so they
+// count as done only as a verb: at the start of a sentence or after a label colon, after a subject (I, we, PR #7, the
+// branch, `x`), or after has / have / was / were / been ("not been merged" and "hasn't been merged" stay open).
+// Checked with COMPLETED_PATTERN in classifyEvidence only; signal scoring is unchanged.
+const DONE_VERB_PATTERN = /(?:^|:\s*|\b(?:I|we|you|he|she|it|they|PR(?:\s*#?\d+)?|pull request(?:\s*#?\d+)?|branch(?:\s+`[^`\n]+`)?|has|have|was|were)\s+|(?<!\b(?:not|never)\s+|n['’]t\s+)\bbeen\s+|`[^`\n]+`\s+)(?:(?:just|now|also|then|finally|already)\s+)?(?:merged|released|tagged|opened|ran|built|wrote|written|sent|uploaded|reviewed)\b/i
 const VERIFIED_PATTERN = /\b(verified|validated|tested|passed|confirmed|build succeeded|build passed|checks passed|works|live|screenshot|previewed)\b/i
 // "needs" only as a verb ("needs to", "needs the …"), and no bare "next": "the next model needs most …" is not an open item.
 const PENDING_PATTERN = /\b(pending|open loop|todo|needs? (?:to|a|an|the|your|his|her|their|more|another|fixing|work|review)|remaining|still|blocker|blocked|failed|error|waiting|review required|not done|must)\b/i
@@ -2299,7 +2304,7 @@ export class Singularity {
     const cleaned = this.cleanEvidenceLine(text, 8000)
     if (!cleaned) return []
     return cleaned
-      .split(/(?<=[.!?])\s+/)
+      .split(/(?<=[.!?؟])\s+/)
       .map((sentence) => this.cleanEvidenceLine(sentence, 220))
       .filter((sentence) => sentence.length >= 12 && !/\bresult:\s*[[{]/i.test(sentence))
   }
@@ -2308,15 +2313,15 @@ export class Singularity {
   classifyEvidence(sentence: string): 'completed' | 'verified' | 'pending' | 'next' | 'doNot' | 'decisions' | null {
     if (/^\s*exec:/i.test(sentence) || /^\s*\{/.test(sentence)) return null
     // Questions, narration before a tool call ("Checking X next:") and insight blocks are never evidence.
-    // A question may close with quotes or brackets and a period ('… be posted?".').
-    if (/(?:\?["'’”)*_\]]*[.!]?|:["'’”)*_\]]*)\s*$/.test(sentence) || sentence.includes('★')) return null
+    // A question may close with quotes or brackets and a period ('… be posted?".'); the Arabic question mark counts too.
+    if (/(?:[?؟]["'’”)*_\]]*[.!]?|:["'’”)*_\]]*)\s*$/.test(sentence) || sentence.includes('★')) return null
     if (IMPERATIVE_RULE_PATTERN.test(sentence)) return 'doNot'
     if (CALL_PENDING_PATTERN.test(sentence)) return 'pending'
     if (DECISION_PATTERN.test(sentence.replace(NON_DECISION_PATTERN, ' '))) return 'decisions'
     if (NEXT_PATTERN.test(sentence)) return 'next'
     if (PENDING_PATTERN.test(sentence) || this.isOpenItem(sentence)) return 'pending'
     if (VERIFIED_PATTERN.test(sentence)) return 'verified'
-    if (COMPLETED_PATTERN.test(sentence)) return 'completed'
+    if (COMPLETED_PATTERN.test(sentence) || DONE_VERB_PATTERN.test(sentence)) return 'completed'
     return null
   }
 
@@ -2584,9 +2589,9 @@ export class Singularity {
   private closingQuestion(turns: Array<{ role: 'user' | 'assistant'; text: string }>): string {
     for (let index = turns.length - 1; index >= 0; index -= 1) {
       if (turns[index].role !== 'assistant') continue
-      const sentences = this.cleanEvidenceLine(turns[index].text, Number.POSITIVE_INFINITY).split(/(?<=[.!?])\s+/)
+      const sentences = this.cleanEvidenceLine(turns[index].text, Number.POSITIVE_INFINITY).split(/(?<=[.!?؟])\s+/)
       const last = sentences[sentences.length - 1] ?? ''
-      return /\?["'’”)*_\]]*$/.test(last) ? this.cleanEvidenceLine(last, 300) : ''
+      return /[?؟]["'’”)*_\]]*$/.test(last) ? this.cleanEvidenceLine(last, 300) : ''
     }
     return ''
   }

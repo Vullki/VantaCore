@@ -349,6 +349,51 @@ check('session map: 46 hits in 41 final segments beat 66 hits in 178 early ones'
 check('session map: equal density goes to the later marker', highestMarkerForTest({ 'early-session': 4, 'late-session': 2 }, { 'early-session': 8, 'late-session': 4 }) === 'late-session')
 check('session map: a denser early marker stays early', highestMarkerForTest({ 'early-session': 10, 'mid-session': 1 }, { 'early-session': 10, 'mid-session': 100 }) === 'early-session')
 
+// Ruling R18: past git/release and work forms count as done, but only as a verb (sentence start, after a subject
+// or after has / have / was / were / been), never as an adjective inside a noun phrase.
+for (const sentence of [
+  'Merged PR #7.',
+  'We merged PR #7 into main.',
+  'PR #7 merged after the checks.',
+  'PR #7 has been merged into main.',
+  'The branch was merged into main.',
+  '`feat/tide-cache` merged into main.',
+  'Released v1.2.0 to the store.',
+  'Tagged v1.2.0 on main.',
+  'Opened PR #8 for the docs.',
+  'I just ran npm run tide:check on the branch.',
+  'Built the installer in tidal/dist/setup.exe.',
+  'Wrote tidal/docs/tide-guide.md.',
+  'The notes were written to tidal/docs/notes.md.',
+  'Sent the weekly report to sam.',
+  'Uploaded the station data to tidal/data/upload.csv.',
+  'Status: reviewed PR #8.',
+]) expectBucket(`done as a verb: ${sentence}`, sentence, (b) => b === 'completed')
+for (const sentence of [
+  'The built bundle sits in tidal/dist/app.js.',
+  'A sent folder holds tidal/out/report.md.',
+  'The opened file is tidal/src/tide.ts.',
+  'The reviewed draft lives in tidal/docs/draft.md.',
+]) expectBucket(`an adjective is not done: ${sentence}`, sentence, (b) => b !== 'completed')
+for (const sentence of ['PR #7 isn\'t merged.', 'PR #7 has not been merged.', 'PR #7 hasn\'t been merged yet.', 'The release was never tagged.']) {
+  expectBucket(`a negated past form is not done: ${sentence}`, sentence, (b) => b !== 'completed')
+}
+const mergeTurns = [...quietTurns]
+mergeTurns.splice(6, 0, 'User:\nPR #7?', 'Assistant:\nPR #7 isn\'t merged.')
+mergeTurns.push('User:\nMerge it.', 'Assistant:\nMerged PR #7.', 'User:\nThanks.', 'Assistant:\nNoted.')
+const mergeCapsule = new Singularity().process(`${mergeTurns.join('\n\n')}\n`).compressed
+check('R18: a later "Merged PR #7." closes "PR #7 isn\'t merged."', mergeCapsule.includes('## OPEN LOOPS') && !openState(mergeCapsule).includes('isn\'t merged') && sectionOf(mergeCapsule, '## CURRENT FINAL STATE').includes('Merged PR #7.'), `${sectionOf(mergeCapsule, '## CURRENT FINAL STATE')}\n${sectionOf(mergeCapsule, '## OPEN LOOPS')}`)
+
+// Ruling R19: the Arabic question mark counts like "?": never evidence, and it closes a reply as a question.
+expectBucket('an English question with "؟" is never evidence', 'Do we keep the hourly cache؟', (b) => b === null)
+expectBucket('an Arabic question is never evidence', 'Next: هل أبدأ بالدمج؟', (b) => b === null)
+const arabicAskTurns = [...quietTurns, 'User:\nWhere does the cache stand?', 'Assistant:\nDo we keep the hourly cache؟ The importer is still pending on the harbor feed.']
+arabicAskTurns.push('User:\nالحالة؟', 'Assistant:\nتم فحص المحطات. هل أبدأ بالدمج؟')
+const arabicAsk = new Singularity().process(`${arabicAskTurns.join('\n\n')}\n`).compressed
+check('R19: a "؟" question is split off, so it is no decision', arabicAsk.includes('## DECISION LOG') && !sectionOf(arabicAsk, '## DECISION LOG').includes('hourly cache'), sectionOf(arabicAsk, '## DECISION LOG'))
+check('R19: the sentence after a "؟" question still counts', openState(arabicAsk).includes('The importer is still pending on the harbor feed.'), openState(arabicAsk))
+check('R19: a reply ending in "؟" leads OPEN LOOPS', openLoopLines(arabicAsk)[0] === '- asked, waiting on the user: هل أبدأ بالدمج؟', openLoopLines(arabicAsk).join('\n'))
+
 if (failures) {
   console.log(`\n${failures} check(s) failed`)
   process.exitCode = 1
