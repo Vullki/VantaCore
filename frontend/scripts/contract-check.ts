@@ -3,7 +3,8 @@
  *
  * Two synthetic Claude Code sessions (project "tidal", user "sam", made-up hashes) go through
  * prepareInput and the engine. contractSession() holds one trap per contract row, placed on the
- * timeline where the engine is weakest; denseSession() is a mid-size session packed with evidence.
+ * timeline where the engine is weakest; denseSession() is a mid-size session packed with evidence;
+ * secretSession() is a small session per secret shape (G4-G11), the shape in a command and in a memory note.
  * Every check prints PASS/FAIL with its id; any FAIL exits 1. Nothing here comes from a real session.
  */
 import { writeFileSync } from 'node:fs'
@@ -302,6 +303,109 @@ export const denseSession = (): string => {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The secret sessions: one small session per secret shape. Each carries the shape twice, once in a
+// Bash command (KEY COMMANDS prints commands whole) and once in a memory note (its text is kept),
+// next to a marker that proves the carrier line reached the capsule. All values are made up.
+// ---------------------------------------------------------------------------------------------
+
+interface SecretFamily {
+  id: string
+  name: string
+  command: string
+  note: string
+  /** Values that must never reach the capsule. */
+  secrets: string[]
+  /** Text from the command and from the note that must still reach it (names stay, values go). */
+  markers: string[]
+}
+
+const NOTE_MARKER = 'quayside'
+const SECRET_FAMILIES: SecretFamily[] = [
+  {
+    id: 'G4', name: 'Google API keys',
+    command: 'curl "https://maps.tidal.example/v1/tiles?key=AIzaSyD4tidalFeedKey0123456789abcdefghi"',
+    note: 'Quayside berth map key AIzaSyB7quaysideMapsKey987654321zyxwvut for the tiles.',
+    secrets: ['AIzaSyD4tidalFeedKey0123456789abcdefghi', 'AIzaSyB7quaysideMapsKey987654321zyxwvut'],
+    markers: ['maps.tidal.example/v1/tiles', NOTE_MARKER],
+  },
+  {
+    id: 'G5', name: 'Slack tokens',
+    command: 'curl -F token=xoxb-24681357-tidal-desk-bot-not-a-real-token -F channel=tide-desk https://chat.tidal.example/api/post',
+    note: 'Quayside desk bot token xoxp-97531086-quayside-desk-user-not-a-real-token for the night shift.',
+    secrets: ['xoxb-24681357-tidal-desk-bot-not-a-real-token', 'xoxp-97531086-quayside-desk-user-not-a-real-token'],
+    markers: ['chat.tidal.example/api/post', NOTE_MARKER],
+  },
+  {
+    id: 'G6', name: 'GitLab tokens',
+    command: 'git remote set-url origin https://oauth2:glpat-tidalGitlabTok3n0987654321@gitlab.tidal.example/sam/tidal.git',
+    note: 'Quayside mirror token glpat-quaysideMirrorTok3n1234567890 for the nightly mirror.',
+    secrets: ['glpat-tidalGitlabTok3n0987654321', 'glpat-quaysideMirrorTok3n1234567890'],
+    markers: ['gitlab.tidal.example/sam/tidal.git', NOTE_MARKER],
+  },
+  {
+    id: 'G7', name: 'Hugging Face tokens',
+    command: 'python scripts/pull_model.py --token hf_tidalHuggingFaceToken0123456789ABCDEF --repo tidal/tide-model',
+    note: 'Quayside model token hf_quaysideModelToken9876543210ZYXWVUTS for the tide model.',
+    secrets: ['hf_tidalHuggingFaceToken0123456789ABCDEF', 'hf_quaysideModelToken9876543210ZYXWVUTS'],
+    markers: ['pull_model.py', NOTE_MARKER],
+  },
+  {
+    id: 'G8', name: 'npm tokens',
+    command: 'npm config set //registry.npmjs.org/:_authToken npm_tidalNpmToken0123456789abcdefghijklmn',
+    note: 'Quayside publish token npm_quaysidePublishToken9876543210zyxwvu for the release.',
+    secrets: ['npm_tidalNpmToken0123456789abcdefghijklmn', 'npm_quaysidePublishToken9876543210zyxwvu'],
+    markers: ['registry.npmjs.org', NOTE_MARKER],
+  },
+  {
+    id: 'G9', name: 'PyPI tokens',
+    command: 'python -m twine upload --password pypi-AgEIcHlwaS5vcmcCJHRpZGFsLXRpZGFsLXRva2VuLTAxMjM0NTY3ODlhYmNkZWZnaGlq dist/tidal-0.4.0.tar.gz',
+    note: 'Quayside upload token pypi-AgEIcHlwaS5vcmcCJHF1YXlzaWRlLXVwbG9hZC10b2tlbi05ODc2NTQzMjEwenl4d3Z1 for the wheel.',
+    secrets: ['pypi-AgEIcHlwaS5vcmcCJHRpZGFsLXRpZGFsLXRva2VuLTAxMjM0NTY3ODlhYmNkZWZnaGlq', 'pypi-AgEIcHlwaS5vcmcCJHF1YXlzaWRlLXVwbG9hZC10b2tlbi05ODc2NTQzMjEwenl4d3Z1'],
+    markers: ['tidal-0.4.0.tar.gz', NOTE_MARKER],
+  },
+  {
+    id: 'G10', name: 'API-key and Authorization headers',
+    command: 'curl -H "x-api-key: c0ffee5eed4tidal7a11feed" -H "Authorization: Basic dGlkYWw6aGFyYm9y" https://feed.tidal.example/v2/levels',
+    note: 'Quayside feed headers: api-key: 7f3e9a1c5b2d8e4f6a0c and X-Goog-Api-Key: quaysideGoog0123456789.',
+    secrets: ['c0ffee5eed4tidal7a11feed', 'dGlkYWw6aGFyYm9y', '7f3e9a1c5b2d8e4f6a0c', 'quaysideGoog0123456789'],
+    markers: ['feed.tidal.example/v2/levels', 'x-api-key', NOTE_MARKER],
+  },
+  {
+    id: 'G11', name: 'TOKEN / SECRET / PASSWORD / API_KEY assignments',
+    command: 'npx cross-env TIDE_FEED_TOKEN=hunter2tidalHarbor DB_PASSWORD=quay5ide-Pass npm run tide:sync',
+    note: 'Quayside sandbox env: HARBOR_API_KEY=harb0rKeyQuayside and PGPASSWORD="tide pass 99".',
+    secrets: ['hunter2tidalHarbor', 'quay5ide-Pass', 'harb0rKeyQuayside', 'tide pass 99'],
+    markers: ['TIDE_FEED_TOKEN', 'DB_PASSWORD', 'HARBOR_API_KEY', 'PGPASSWORD', NOTE_MARKER],
+  },
+]
+const SECRET_NOTE_PATH = 'C:\\Users\\sam\\.claude\\projects\\C--Users-sam-tidal\\memory\\reference-feed-access.md'
+
+export const secretSession = (family: SecretFamily): string => {
+  const sid = 'tidal-secrets-0001'
+  const rows: string[] = []
+  const ask = (content: string): void => { rows.push(row({ type: 'user', sessionId: sid, message: { role: 'user', content } })) }
+  const say = (...content: Block[]): void => { rows.push(row({ type: 'assistant', sessionId: sid, message: { role: 'assistant', model: MODEL, content } })) }
+  const result = (id: string, content: string): void => { rows.push(row({ type: 'user', sessionId: sid, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] } })) }
+  const stations = (from: number, to: number): void => {
+    for (let index = from; index < to; index += 1) {
+      ask(`Read station ${index}.`)
+      say(text(`Station ${index} sits at ${100 + index} cm in tidal/data/station-${index}.csv, inside the band.`))
+    }
+  }
+  stations(0, 30)
+  ask('Sync the feed.')
+  say(toolUse('sec-cmd', 'Bash', { command: family.command, description: 'Sync the feed' }))
+  result('sec-cmd', 'synced 40 rows')
+  say(text('Synced.'))
+  ask('Keep the feed access in memory.')
+  say(toolUse('sec-note', 'Write', { file_path: SECRET_NOTE_PATH, content: `---\nname: reference-feed-access\ndescription: Feed access for the tidal sandbox\nmetadata: {type: reference}\n---\n\n${family.note}\n` }))
+  result('sec-note', `File created successfully at: ${SECRET_NOTE_PATH}`)
+  say(text('Stored.'))
+  stations(30, 40)
+  return rows.join('\n')
+}
+
+// ---------------------------------------------------------------------------------------------
 // Capsule readers for the checks.
 // ---------------------------------------------------------------------------------------------
 
@@ -510,6 +614,21 @@ check('E1', 'every printed cluster keeps a real bullet (dense session, at least 
 check('G1', 'ordinary file content (TIDE_SECRET_SHAPE) never reaches the capsule', !capsule.includes('TIDE_SECRET_SHAPE'), firstLine(capsule, 'TIDE_SECRET_SHAPE'))
 check('G2', 'the Arabic last message survives (جدول المد)', body.includes('جدول المد'), stopField(capsule, 'last user message:'))
 check('G3', 'the fake key in a memory note never reaches the capsule', !capsule.includes('sk-ant-api03-'), firstLine(capsule, 'sk-ant-api03-'))
+
+// G4-G11: every secret shape is masked in a command and in a memory note; the carrier lines (and names) still arrive.
+const JUNK_NUMBER_LINE = /^- \d{7,12}$/m
+for (const family of SECRET_FAMILIES) {
+  const secretCapsule = new Singularity().process(prepareInput(secretSession(family)).text).compressed
+  save(`secrets-${family.id}-capsule.md`, secretCapsule)
+  const leaked = family.secrets.filter((secret) => holds(secretCapsule, secret))
+  const missing = family.markers.filter((marker) => !holds(secretCapsule, marker))
+  const junk = JUNK_NUMBER_LINE.exec(secretCapsule)?.[0]
+  check(family.id, `${family.name}: masked in a command and in a memory note, carrier lines kept`, !leaked.length && !missing.length && !junk, [
+    ...leaked.map((secret) => `leaked: ${firstLine(secretCapsule, secret)}`),
+    ...missing.map((marker) => `carrier missing: ${marker}`),
+    ...(junk ? [`junk number line from a token: ${junk}`] : []),
+  ].join('\n'))
+}
 
 if (failures) {
   console.log(`\n${failures} contract check(s) failed`)
