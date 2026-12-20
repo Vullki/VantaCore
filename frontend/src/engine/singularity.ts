@@ -2655,12 +2655,28 @@ export class Singularity {
     return ''
   }
 
+  /** Only the text a tool printed: result lines and what follows an `exec:` line, up to a blank line, a turn header or the next `exec:`. The reader prints each part on its own paragraph, so a blank line ends tool output. Returns null when the transcript has no tool activity. */
+  private toolOutputText(text: string): string | null {
+    if (!/^exec:\s/m.test(text)) return null
+    const kept: string[] = []
+    let inTool = false
+    for (const line of text.split('\n')) {
+      if (/^exec:\s/.test(line)) { inTool = true; continue }
+      if (!line.trim() || /^(?:User|Assistant):\s*$/.test(line)) { inTool = false; continue }
+      if (inTool || /^\{"ok":/.test(line)) kept.push(line)
+    }
+    return kept.join('\n')
+  }
+
   private commitReport(text: string): string[] {
-    const source = text
+    const clean = (value: string): string => value
       .replace(/\\r\\n/g, '\n')
       .replace(/\\n/g, '\n')
       .replace(/\\t/g, ' ')
       .replace(/https?:\/\/\S+/g, ' ')
+    const source = clean(text)
+    const toolOnly = this.toolOutputText(text)
+    const hashSource = toolOnly === null ? source : clean(toolOnly)
     const dropped = new Set<string>()
     let match: RegExpExecArray | null
     const resetPattern = /(?:^|\n)[^\n]{0,24}?git\s+reset\s+--hard\s+HEAD~(\d+)|"command"\s*:\s*"git\s+reset\s+--hard\s+HEAD~(\d+)/gi
@@ -2674,9 +2690,9 @@ export class Singularity {
       if (this.isCommitHash(match[1])) dropped.add(match[1].toLowerCase())
     }
 
-    const created = this.createdHashes(source)
-    const heads = this.headMarkedHashes(source)
-    const logHead = this.latestLogHead(source)
+    const created = this.createdHashes(hashSource)
+    const heads = this.headMarkedHashes(hashSource)
+    const logHead = this.latestLogHead(hashSource)
     const ordered: string[] = []
     const seen = new Set<string>()
     const push = (hash: string) => {
@@ -2687,7 +2703,7 @@ export class Singularity {
     for (const hash of created) push(hash)
     for (const hash of heads) push(hash)
     push(logHead)
-    for (const hash of this.proseCommitHashes(source)) push(hash)
+    for (const hash of this.proseCommitHashes(hashSource)) push(hash)
     const removed = [...dropped]
     const labels = removed.map((hash) => `${hash} (dropped)`)
     const room = Math.max(1, 4 - labels.length)

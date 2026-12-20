@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { classifyForTest, highestMarkerForTest, narrativeBudget, NON_CODE_MARKER_FOR_TEST, printUsedEntriesForTest, Singularity } from '../src/engine/singularity.ts'
-import { bodyOutsideDictionary, clusterDetailLines, nonCodeDictionaryChars, printedNonCodeIds, sectionOf, sessionMapOf, storyChars } from './capsule-helpers.ts'
+import { bodyOutsideDictionary, clusterDetailLines, nonCodeDictionaryChars, printedNonCodeIds, sectionOf, sessionMapOf, stopField, storyChars } from './capsule-helpers.ts'
 
 let failures = 0
 const check = (name: string, ok: boolean, detail = ''): void => {
@@ -447,6 +447,35 @@ for (const sentence of ['PR #7 is not merged.', 'PR #7 is not yet merged.', 'Not
   expectBucket(`R21: a negated "is / has been" + past form is not done: ${sentence}`, sentence, (b) => b !== 'completed')
 }
 expectOpen('R21: a later "PR #7 is merged." closes', 'PR #7 isn\'t merged.', 'PR #7 is merged.', 'isn\'t merged', false)
+
+// Task 8: only commits this session produced (a hash counts only in tool output when the transcript has tool activity).
+const commitFiller = Array.from({ length: 24 }, (_, index) => `User:\nRead station ${index}.\n\nAssistant:\nStation ${index} sits at ${100 + index} cm in tidal/data/station-${index}.csv, inside the band for that hour.`).join('\n\n')
+const commitsOf = (transcript: string): string => {
+  const field = stopField(new Singularity().process(`${commitFiller}\n\n${transcript}`).compressed, 'last commits/files:')
+  return field.split('\n').filter((line) => /^-\s*[0-9a-f]{7}\b/.test(line)).map((line) => line.slice(2, 9)).join(',')
+}
+const toolTurns = (...assistantParts: string[]): string => [
+  'User:\nPlease fix the tide feed retry in tidal/src/feed.ts.',
+  `Assistant:\n${assistantParts.join('\n\n')}`,
+].join('\n\n')
+const ownCommit = toolTurns(
+  'exec: Bash git -C ../other log --oneline\n{"ok":true,"tool":"Bash","summary":"aaaa111 old fix\\nbbbb000 older fix"}',
+  'exec: Bash git commit -m "fix: retry"\n{"ok":true,"tool":"Bash","summary":"[feat/x bbbb222] fix: retry\\n 1 file changed"}',
+  'Done. Note commit cccc333 in the other repo was the old one.',
+)
+const ownList = commitsOf(ownCommit)
+check('own commit first: bbbb222 is first', ownList.split(',')[0] === 'bbbb222', ownList)
+check('own commit first: the quoted prose hash cccc333 is absent', !ownList.includes('cccc333'), ownList)
+const noTool = 'User:\nWhat did you do?\n\nAssistant:\nI fixed the retry in tidal/src/feed.ts and committed dddd444.'
+check('no-tool export keeps prose hashes', commitsOf(noTool).split(',').includes('dddd444'), commitsOf(noTool))
+const userQuoted = toolTurns('exec: Bash git commit -m "fix"\n{"ok":true,"tool":"Bash","summary":"[feat/x bbbb222] fix"}').replace('Please fix', 'Their log shows commit eeee555. Please fix')
+check('a hash the user typed in prose is dropped when the transcript has tool activity', !commitsOf(userQuoted).includes('eeee555'), commitsOf(userQuoted))
+const oneLineOnlyInTool = toolTurns('exec: Bash git log --oneline -3\n{"ok":true,"tool":"Bash","summary":"ffff666 third\\n7777aaa second\\n8888bbb first"}', 'Pushed to commit 9999ccc as well.')
+const logList = commitsOf(oneLineOnlyInTool)
+check('a hash in a tool log still counts', logList.includes('ffff666'), logList)
+check('prose beside a tool log is still dropped', !logList.includes('9999ccc'), logList)
+const subagentReport = toolTurns('exec: Task review the diff\n{"ok":true,"tool":"Task","summary":"Reviewer committed 1212dde with the fix."}')
+check('a commit-ish phrase inside tool output counts', commitsOf(subagentReport).includes('1212dde'), commitsOf(subagentReport))
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`)
