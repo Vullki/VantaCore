@@ -163,6 +163,22 @@ check('"is your call" is pending', classifyForTest('The merge of PR #7 is your c
 check('decided is a decision', classifyForTest('We decided to keep the hourly cache.') === 'decisions')
 check('"the next model needs" is not a next step', classifyForTest('The part the next model needs most has a fixed limit.') !== 'next', `got ${classifyForTest('The part the next model needs most has a fixed limit.')}`)
 
+// Fix round 1 (rulings R11, R13): open items with no pending verb, question endings, descriptive always/never, negated decisions.
+const expectBucket = (name: string, sentence: string, ok: (bucket: ReturnType<typeof classifyForTest>) => boolean): void => {
+  const bucket = classifyForTest(sentence)
+  check(name, ok(bucket), `got ${bucket}`)
+}
+expectBucket('"not yet merged" alone is pending', 'The branch is not yet merged.', (b) => b === 'pending')
+expectBucket('"isn\'t merged" alone is pending', 'PR #7 isn\'t merged.', (b) => b === 'pending')
+expectBucket('a quoted question then a period is never evidence', 'Sam asked "should it not be posted?".', (b) => b === null)
+expectBucket('a quoted question holding "should not" is not a rule', 'Sam asked "so it should not be posted?".', (b) => b === null)
+expectBucket('"Always you were …" is descriptive, not a rule', 'Always you were careful with the tide data.', (b) => b !== 'doNot')
+expectBucket('"Never I said that" is descriptive, not a rule', 'Never I said that.', (b) => b !== 'doNot')
+expectBucket('"Always run … first" is still a rule', 'Always run `npm run tide:check` first.', (b) => b === 'doNot')
+expectBucket('"not a decision" is not a decision', 'It was my miss, not a decision.', (b) => b === null)
+expectBucket('a future "my decision" is not a decision', 'I will give you my decision after the test.', (b) => b !== 'decisions')
+expectBucket('a negated clause leaves the real decision', 'Not everyone agreed, but we decided to ship the beta.', (b) => b === 'decisions')
+
 // Admission by bucket, end to end: rules, decisions and open items need no artifact; completed work still does.
 const admissionInput = (): string => {
   const turns: string[] = []

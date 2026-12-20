@@ -168,15 +168,20 @@ const NEXT_PATTERN = /^next\b|\bnext (?:step|up|task|action)s?\b|\b(?:I['’]ll|
 // Scoring only (signalScore); the rules bucket uses IMPERATIVE_RULE_PATTERN.
 const DO_NOT_PATTERN = /(?:\b(?:do not|don't|dont|keep same|same layout|same color|do not redesign|do not touch|do not repeat|without changing|no redesign)\b|(?:^|[:;.!?\-–—]\s*|\b(?:we|you|i|must|should|will|to)\s+)never\b)/i
 // A rule: an imperative at sentence start or right after a colon ("Saved to memory (x): Never …"), or a modal with a negation.
-// A list bullet may sit before it; "never mind" is an idiom, not a rule.
-const IMPERATIVE_RULE_PATTERN = /(?:^|:\s*)(?:[-*•]+\s*)?(?:please |and |rule: )?(?:do not|don['’]t|dont|never(?!\s+mind\b)|always)\b|\b(?:must|should|shall)\s+(?:not|never)\b/i
+// A list bullet may sit before it; "never mind" is an idiom, not a rule; a subject pronoun and a word after the
+// marker make it descriptive ("Always you were careful", "Never I said that").
+const IMPERATIVE_RULE_PATTERN = /(?:^|:\s*)(?:[-*•]+\s*)?(?:please |and |rule: )?(?:do not|don['’]t|dont|never(?!\s+mind\b)|always)\b(?!\s+(?:I|you|we|he|she|they|it|this|that)\s+\w)|\b(?:must|should|shall)\s+(?:not|never)\b/i
 // The rule words themselves; a rule needs a body beyond them ("dont dont dont" is not a rule).
 const RULE_MARKER_WORDS = /\b(?:please|and|rule|do|not|don['’]?t|never|always|must|should|shall)\b/gi
 // Waiting on someone's word; checked before decisions, so "the merge is your call" is open, not decided.
 const CALL_PENDING_PATTERN = /\bis (?:your|his|her|their|my) call\b|\bstays (?:your|his|her|their) call\b/i
 // Pending items that need no artifact: they say plainly what is still open.
-const OPEN_ITEM_PATTERN = /\b(?:pending|open loop|todo|to do|waiting (?:on|for)|blocked|blocker|not done|not (?:yet )?(?:merged|pushed|deployed|published|released|tested)|still (?:open|pending|waiting|needs|to)|is (?:your|his|her|their|my) call|needs? (?:your|his|her) (?:ok|go|word|decision|answer|review)|remaining)\b/i
+// They classify as pending even without a PENDING_PATTERN word ("The branch is not yet merged.", "PR #7 isn't merged.").
+const OPEN_ITEM_PATTERN = /\b(?:pending|open loop|todo|to do|waiting (?:on|for)|blocked|blocker|not done|not (?:yet )?(?:merged|pushed|deployed|published|released|tested)|still (?:open|pending|waiting|needs|to)|is (?:your|his|her|their|my) call|needs? (?:your|his|her) (?:ok|go|word|decision|answer|review)|remaining)\b|n['’]t (?:yet )?(?:merged|pushed|deployed|published|released|tested)\b/i
 const DECISION_PATTERN = /\b(decided|decision|chose|agreed|rejected|switched|will use|we(?:'ll| will)? keep|going with|(?:my|his|her|their|your) call)\b/i
+// Decision words that are negated ("not a decision", "haven't decided") or still to come ("I'll give you my decision",
+// "after I give you my decision"); removed before DECISION_PATTERN runs, so a real decision in the same sentence still counts.
+const NON_DECISION_PATTERN = /(?:\b(?:not|no|never|without)|n['’]t)\s+(?:[\w'’]+\s+){0,2}?(?:decided|decision|chose|agreed|rejected|switched|(?:my|his|her|their|your) call)\b|(?:\b(?:will|shall|going to|gonna|after|once|until|before|wait for|waiting (?:on|for))|['’]ll)\s+(?:[\w'’]+\s+){0,4}?decision\b/gi
 const SIGNAL_PATTERN = /\b(user wants|agent should|already fixed|verified|pending|next|blocked|passed|failed|commit|pushed|deployed|do not|todo|remaining|open loop)\b/i
 
 const COMMAND_PATTERN = /^(?:PS\s+[A-Z]:\\.*?>\s*)?(?:\$|>)?\s*(?:git|rg|npm|pnpm|yarn|node|npx|powershell|pwsh|curl|wrangler|vercel|python|py|tsc|vite|gh|cat|ls|dir|Get-ChildItem|Select-String|Start-Process|netstat|tasklist|taskkill|code)(?!\.)\b/i
@@ -2114,12 +2119,13 @@ export class Singularity {
   classifyEvidence(sentence: string): 'completed' | 'verified' | 'pending' | 'next' | 'doNot' | 'decisions' | null {
     if (/^\s*exec:/i.test(sentence) || /^\s*\{/.test(sentence)) return null
     // Questions, narration before a tool call ("Checking X next:") and insight blocks are never evidence.
-    if (/[?:]["'’”)*_\]]*\s*$/.test(sentence) || sentence.includes('★')) return null
+    // A question may close with quotes or brackets and a period ('… be posted?".').
+    if (/(?:\?["'’”)*_\]]*[.!]?|:["'’”)*_\]]*)\s*$/.test(sentence) || sentence.includes('★')) return null
     if (IMPERATIVE_RULE_PATTERN.test(sentence)) return 'doNot'
     if (CALL_PENDING_PATTERN.test(sentence)) return 'pending'
-    if (DECISION_PATTERN.test(sentence)) return 'decisions'
+    if (DECISION_PATTERN.test(sentence.replace(NON_DECISION_PATTERN, ' '))) return 'decisions'
     if (NEXT_PATTERN.test(sentence)) return 'next'
-    if (PENDING_PATTERN.test(sentence)) return 'pending'
+    if (PENDING_PATTERN.test(sentence) || OPEN_ITEM_PATTERN.test(sentence)) return 'pending'
     if (VERIFIED_PATTERN.test(sentence)) return 'verified'
     if (COMPLETED_PATTERN.test(sentence)) return 'completed'
     return null
