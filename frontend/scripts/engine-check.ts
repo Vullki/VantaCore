@@ -477,6 +477,40 @@ check('prose beside a tool log is still dropped', !logList.includes('9999ccc'), 
 const subagentReport = toolTurns('exec: Task review the diff\n{"ok":true,"tool":"Task","summary":"Reviewer committed 1212dde with the fix."}')
 check('a commit-ish phrase inside tool output counts', commitsOf(subagentReport).includes('1212dde'), commitsOf(subagentReport))
 
+// R25: a file path prints whole and once, whatever shape it took in the transcript.
+const filesOf = (transcript: string): string[] => stopField(new Singularity().process(`${commitFiller}\n\n${transcript}`).compressed, 'last commits/files:')
+  .split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2))
+const samePath = (a: string, b: string): boolean => a.replace(/[\\/]+/g, '/') === b
+const fwdPath = 'C:/Users/sam/Desktop/Projects/tidal/live-test/capsule-final.md'
+const memDir = 'C:\\\\Users\\\\sam\\\\.claude\\\\projects\\\\C--Users-sam-Desktop-Projects-tidal\\\\memory\\\\'
+const memFile = `${memDir}project-global-detail.md`
+const memIndex = `${memDir}MEMORY.md`
+const pathSession = toolTurns(
+  `exec: Bash F="${fwdPath}"; wc -c "$F"\n{"ok":true,"tool":"Bash","summary":"15606 ${fwdPath}\\n"}`,
+  `exec: Bash sed -n '113,150p' "${fwdPath}"\n{"ok":true,"tool":"Bash","summary":"line"}`,
+  `exec: Read ${memFile}\n{"ok":true,"tool":"Read","summary":"see ${memFile} and ${memIndex}"}`,
+  `exec: Bash ls ${memFile.replace(/\\\\/g, '/')}\n{"ok":true,"tool":"Bash","summary":"ok"}`,
+  `exec: Read ${memIndex}\n{"ok":true,"tool":"Read","summary":"ok"}`,
+)
+const pathFiles = filesOf(pathSession)
+const wholeCount = (path: string): number => pathFiles.filter((file) => samePath(file, path)).length
+check('R25: the forward-slash path prints whole and once', wholeCount(fwdPath) === 1, pathFiles.join(' | '))
+check('R25: the escaped-backslash memory file prints whole and once (even when it also appears with forward slashes)', wholeCount('C:/Users/sam/.claude/projects/C--Users-sam-Desktop-Projects-tidal/memory/project-global-detail.md') === 1, pathFiles.join(' | '))
+check('R25: the memory index prints whole and once, with no "D/MEMORY.md"-style fragment', wholeCount('C:/Users/sam/.claude/projects/C--Users-sam-Desktop-Projects-tidal/memory/MEMORY.md') === 1 && !pathFiles.some((file) => /^[A-Za-z]\/MEMORY\.md$/.test(file)), pathFiles.join(' | '))
+check('R25: no printed path lost a separator', !pathFiles.some((file) => /samDesktop|sam\.claude|projectsC--|tidalmemory/.test(file)), pathFiles.join(' | '))
+const junkFiles = filesOf(toolTurns('exec: Bash cat `C:\\\\Users\\\\sam\\\\Desktop\\\\tidal\\\\notes\\\\plan.md` then C:/Users/sam/Desktop/tidal/src/feed.ts\\n\n{"ok":true,"tool":"Bash","summary":"ok"}'))
+check('R25: a path never keeps a closing backtick or an escaped newline', junkFiles.length > 0 && junkFiles.every((file) => !/[`]|\/n$|\\n$/.test(file)), junkFiles.join(' | '))
+
+// R24: the commit-ish prose source reads only subagent output (Agent / Task results), never a Bash script's printout.
+const scoreScript = toolTurns('exec: Bash python score.py\n{"ok":true,"tool":"Bash","summary":"Nothing was committed this session (last commit eeee555)."}')
+check('R24: a Bash printout "last commit eeee555" is not a commit of this session', !commitsOf(scoreScript).includes('eeee555'), commitsOf(scoreScript))
+for (const tool of ['Agent', 'Task']) {
+  const sub = toolTurns(`exec: ${tool} review the diff\n{"ok":true,"tool":"${tool}","summary":"Commit: ffff666 fix(engine): retry the feed"}`)
+  check(`R24: a ${tool} result "Commit: ffff666" is listed`, commitsOf(sub).includes('ffff666'), commitsOf(sub))
+}
+const bashCommit = toolTurns('exec: Bash python score.py\n{"ok":true,"tool":"Bash","summary":"last commit eeee555"}', 'exec: Bash git commit -m "fix"\n{"ok":true,"tool":"Bash","summary":"[feat/x 1234abc] fix"}')
+check('R24: a Bash git commit output is still listed first', commitsOf(bashCommit).split(',')[0] === '1234abc' && !commitsOf(bashCommit).includes('eeee555'), commitsOf(bashCommit))
+
 if (failures) {
   console.log(`\n${failures} check(s) failed`)
   process.exitCode = 1

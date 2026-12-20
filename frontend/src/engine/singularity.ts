@@ -2655,17 +2655,23 @@ export class Singularity {
     return ''
   }
 
-  /** Only the text a tool printed: result lines and what follows an `exec:` line, up to a blank line, a turn header or the next `exec:`. The reader prints each part on its own paragraph, so a blank line ends tool output. Returns null when the transcript has no tool activity. */
-  private toolOutputText(text: string): string | null {
+  /** Only the text a tool printed: result lines and what follows an `exec:` line, up to a blank line, a turn header or the next `exec:`. The reader prints each part on its own paragraph, so a blank line ends tool output. `subagent` is the part of it that Agent / Task calls printed. Returns null when the transcript has no tool activity. */
+  private toolOutputText(text: string): { all: string; subagent: string } | null {
     if (!/^exec:\s/m.test(text)) return null
-    const kept: string[] = []
+    const all: string[] = []
+    const subagent: string[] = []
     let inTool = false
+    let agentCall = false
     for (const line of text.split('\n')) {
-      if (/^exec:\s/.test(line)) { inTool = true; continue }
-      if (!line.trim() || /^(?:User|Assistant):\s*$/.test(line)) { inTool = false; continue }
-      if (inTool || /^\{"ok":/.test(line)) kept.push(line)
+      const call = /^exec:\s+(\S+)/.exec(line)
+      if (call) { inTool = true; agentCall = /^(?:Agent|Task)$/.test(call[1]); continue }
+      if (!line.trim() || /^(?:User|Assistant):\s*$/.test(line)) { inTool = false; agentCall = false; continue }
+      const result = /^\{"ok":/.test(line)
+      if (!inTool && !result) continue
+      all.push(line)
+      if ((inTool && agentCall) || /^\{"ok":(?:true|false),"tool":"(?:Agent|Task)"/.test(line)) subagent.push(line)
     }
-    return kept.join('\n')
+    return { all: all.join('\n'), subagent: subagent.join('\n') }
   }
 
   private commitReport(text: string): string[] {
@@ -2676,7 +2682,8 @@ export class Singularity {
       .replace(/https?:\/\/\S+/g, ' ')
     const source = clean(text)
     const toolOnly = this.toolOutputText(text)
-    const hashSource = toolOnly === null ? source : clean(toolOnly)
+    const hashSource = toolOnly === null ? source : clean(toolOnly.all)
+    const proseSource = toolOnly === null ? source : clean(toolOnly.subagent)
     const dropped = new Set<string>()
     let match: RegExpExecArray | null
     const resetPattern = /(?:^|\n)[^\n]{0,24}?git\s+reset\s+--hard\s+HEAD~(\d+)|"command"\s*:\s*"git\s+reset\s+--hard\s+HEAD~(\d+)/gi
@@ -2703,7 +2710,7 @@ export class Singularity {
     for (const hash of created) push(hash)
     for (const hash of heads) push(hash)
     push(logHead)
-    for (const hash of this.proseCommitHashes(hashSource)) push(hash)
+    for (const hash of this.proseCommitHashes(proseSource)) push(hash)
     const removed = [...dropped]
     const labels = removed.map((hash) => `${hash} (dropped)`)
     const room = Math.max(1, 4 - labels.length)
@@ -2881,22 +2888,57 @@ export class Singularity {
     return hash.toLowerCase()
   }
 
+  /** Drive-rooted paths read straight from the raw line, one token at a time. Whole-text escape rewriting never touches them, so a segment cannot lose its separator. */
+  private drivePathTokens(rawLine: string): string[] {
+    const found: string[] = []
+    for (const hit of rawLine.match(/(?<![A-Za-z])[A-Za-z]:[\\/][^\s"'<>|`]*/g) ?? []) {
+      const drive = hit.slice(0, 2)
+      const parts = hit.slice(2).split(/([\\/]+)/)
+      const segments: string[] = []
+      let backslash = false
+      for (let index = 0; index < parts.length; index += 2) {
+        const gap = parts[index - 1] ?? ''
+        const segment = parts[index]
+        if (/\\/.test(gap)) backslash = true
+        // a single backslash + n/r/t + Capital is a JSON escape in front of prose, not a folder
+        if (index > 0 && /^[nrt][A-Z]/.test(segment) && gap.replace(/[^\\]/g, '').length % 2 === 1 && /^\\+$/.test(gap)) break
+        if (index > 0 && /^[nrt]$/.test(segment) && index === parts.length - 1) break
+        if (segment) segments.push(segment)
+      }
+      if (!segments.length) continue
+      const last = segments.length - 1
+      segments[last] = segments[last].replace(/[.,;:)\]]+$/, '')
+      if (!segments[last]) segments.pop()
+      if (!segments.length) continue
+      found.push(`${drive}${backslash ? '\\' : '/'}${segments.join(backslash ? '\\' : '/')}`)
+    }
+    return found
+  }
+
   private tailFiles(text: string): string[] {
-    const source = this.cleanPathText(this.stripNoise(text))
-      .split('\n')
-      .filter((line) => {
-        const trimmed = line.trim()
-        if (!trimmed || trimmed.includes('\\r\\n')) return false
-        if (/^result:\s*[[{]/i.test(trimmed)) return false
-        return !(this.isToolPayload(trimmed) && (trimmed.startsWith('{') || trimmed.startsWith('[')))
-      })
-      .join('\n')
-      .replace(/https?:\/\/\S+/g, ' ')
-    const matches = source.match(FILE_OR_URL_PATTERN) ?? []
+    const stripped = this.stripNoise(text)
+    const rawLines = stripped.split('\n')
+    const cleanedLines = this.cleanPathText(stripped).split('\n')
+    const matches: string[] = []
+    const readWhole = new Set<string>()
+    for (let index = 0; index < cleanedLines.length; index += 1) {
+      const trimmed = (cleanedLines[index] ?? '').trim()
+      if (!trimmed || trimmed.includes('\\r\\n')) continue
+      if (/^result:\s*[[{]/i.test(trimmed)) continue
+      if (this.isToolPayload(trimmed) && (trimmed.startsWith('{') || trimmed.startsWith('['))) continue
+      const line = (cleanedLines[index] ?? '').replace(/https?:\/\/\S+/g, ' ')
+      for (const match of line.match(FILE_OR_URL_PATTERN) ?? []) {
+        if (!/^[A-Za-z]:[/\\]/.test(match)) matches.push(match)
+      }
+      for (const token of this.drivePathTokens((rawLines[index] ?? '').replace(/https?:\/\/\S+/g, ' '))) {
+        readWhole.add(token)
+        matches.push(token)
+      }
+    }
     const unique: string[] = []
     const seen = new Set<string>()
     for (let index = matches.length - 1; index >= 0; index -= 1) {
-      const file = this.presentFile(matches[index].replace(/[.,;:)]+$/, ''))
+      const file = readWhole.has(matches[index]) ? matches[index].replace(/(^|[\\/])t(?=test[_.-]|suno-)/gi, '$1') : this.presentFile(matches[index].replace(/[.,;:)]+$/, ''))
       if (/^https?:\/\//i.test(file) || /chatboxai\.app/i.test(file)) continue
       if (!this.isCodeOrConfigFile(file)) continue
       const key = file.replace(/[\\/]+/g, '/').toLowerCase()
