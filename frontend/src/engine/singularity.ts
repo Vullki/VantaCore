@@ -97,10 +97,22 @@ interface DatedLine {
   index: number
 }
 
+/** What one segment text gives extractEvidence: tool summaries, admitted sentences with their bucket, artifacts. */
+interface SegmentEvidence {
+  summaries: string[]
+  sentences: Array<{ bucket: NonNullable<ReturnType<Singularity['classifyEvidence']>>; sentence: string }>
+  artifacts: string[]
+}
+
 // `\nUsers`, `\tDesktop`: an escape letter glued to a capitalised segment is a
 // JSON escape in front of a name, not a folder that starts with n, r or t. So are
 // `\ttest_x.py` and `\tsuno-x` (the escaped tab of `\tests\test_x.py`).
 const JSON_ESCAPED_SEGMENT = /\\[nrt][A-Z]|\\t(?=test[_.-]|suno-)/
+
+/** A drive path hit as pathHits finds it: drive, separator, then path characters only. */
+const DRIVE_HIT = /^[A-Za-z]:[\\/][^\s"'<>|]*$/
+/** From this many replace-all steps on, cleanPathText replaces line by line. */
+const LINE_STEPS_FROM = 8
 
 const NEGATION_TERMS = new Set(['not', 'no', 'nor', 'never', 'cannot', 'without'])
 
@@ -282,6 +294,18 @@ const isCommonWord = (word: string): boolean => {
 
 export class Singularity {
   private guillotine: Set<string>
+  // Results of pure steps, keyed by their input text and kept for one process() call: segments repeat, every
+  // segment is read once for the session and once for its cluster, and the story cut rescores the same lines.
+  private readonly signalScores = new Map<string, number>()
+  private readonly segmentReads = new Map<string, SegmentEvidence>()
+  private readonly presentedFiles = new Map<string, string>()
+  private readonly projectsFromPaths = new Map<string, string>()
+  private readonly signatures = new Map<string, string>()
+  private readonly topicHits = new Map<TopicDefinition, Map<string, number>>()
+  private readonly termPatterns = new Map<string, RegExp>()
+  private readonly strippedTexts = new Map<string, { prose: string; summaries: string[] }>()
+  private readonly artifactLists = new Map<string, string[]>()
+  private readonly workSignals = new Map<string, boolean>()
 
   constructor() {
     this.guillotine = new Set([
@@ -359,6 +383,28 @@ export class Singularity {
   }
 
   process(text: string): CompressionResult {
+    this.clearCaches()
+    try {
+      return this.compress(text)
+    } finally {
+      this.clearCaches()
+    }
+  }
+
+  private clearCaches(): void {
+    this.signalScores.clear()
+    this.segmentReads.clear()
+    this.presentedFiles.clear()
+    this.projectsFromPaths.clear()
+    this.signatures.clear()
+    this.topicHits.clear()
+    this.termPatterns.clear()
+    this.strippedTexts.clear()
+    this.artifactLists.clear()
+    this.workSignals.clear()
+  }
+
+  private compress(text: string): CompressionResult {
     const startTime = performance.now()
     const originalChars = text.length
 
@@ -932,13 +978,54 @@ export class Singularity {
     if (!text.includes('\\')) return text
     const normalized = this.restoreLooseSegments(this.normalizePath(text))
     const hits = [...this.pathHits(normalized)].sort((a, b) => b.length - a.length)
-    let cleaned = normalized
+    // Each hit whose display differs is one replace-all step, in this order.
+    const steps: Array<{ hit: string; display: string }> = []
+    const displays = new Map<string, string>()
     for (const hit of hits) {
-      const display = this.cleanDisplayPath(hit)
-      if (!display || display === hit) continue
-      cleaned = cleaned.split(hit).join(display)
+      let display = displays.get(hit)
+      if (display === undefined) {
+        display = this.cleanDisplayPath(hit)
+        displays.set(hit, display)
+      }
+      if (display && display !== hit) steps.push({ hit, display })
     }
+    // Many steps over a long text: the same steps line by line, each line only through the steps its paths meet.
+    if (steps.length >= LINE_STEPS_FROM && steps.every((step) => DRIVE_HIT.test(step.hit) && !step.display.includes('\n'))) {
+      const stepsOf = new Map<string, number[]>()
+      steps.forEach((step, index) => {
+        const list = stepsOf.get(step.hit)
+        if (list) list.push(index)
+        else stepsOf.set(step.hit, [index])
+      })
+      return normalized.split('\n').map((line) => this.replaceDriveHits(line, steps, stepsOf)).join('\n')
+    }
+    let cleaned = normalized
+    for (const { hit, display } of steps) cleaned = cleaned.split(hit).join(display)
     return cleaned
+  }
+
+  /**
+   * One line through the replace-all steps of cleanPathText. Hits and displays hold no newline, so a whole-text
+   * replace-all is the same as one per line. A step whose hit the line does not hold changes nothing, so the line
+   * jumps to the next step whose hit it holds. A drive hit can only sit where a drive starts (`C:\`, `C:/`), as a
+   * prefix of the run of path characters there.
+   */
+  private replaceDriveHits(line: string, steps: Array<{ hit: string; display: string }>, stepsOf: Map<string, number[]>): string {
+    let current = line
+    let done = -1
+    for (;;) {
+      let next = -1
+      for (const drive of current.matchAll(/[A-Za-z]:[\\/]/g)) {
+        const run = /^[^\s"'<>|]*/.exec(current.slice(drive.index))?.[0] ?? ''
+        for (let end = 3; end <= run.length && end <= steps[0].hit.length; end += 1) { // steps run longest hit first
+          const index = stepsOf.get(run.slice(0, end))?.find((candidate) => candidate > done)
+          if (index !== undefined && (next < 0 || index < next)) next = index
+        }
+      }
+      if (next < 0) return current
+      current = current.split(steps[next].hit).join(steps[next].display)
+      done = next
+    }
   }
 
   private restoreLooseSegments(text: string): string {
@@ -946,11 +1033,25 @@ export class Singularity {
   }
 
   private presentFile(token: string): string {
-    const cleaned = this.cleanDisplayPath(this.restoreLooseSegments(this.normalizePath(token)))
-    return cleaned.replace(/(^|[\\/])t(?=test[_.-]|suno-)/gi, '$1')
+    let file = this.presentedFiles.get(token)
+    if (file === undefined) {
+      const cleaned = this.cleanDisplayPath(this.restoreLooseSegments(this.normalizePath(token)))
+      file = cleaned.replace(/(^|[\\/])t(?=test[_.-]|suno-)/gi, '$1')
+      this.presentedFiles.set(token, file)
+    }
+    return file
   }
 
   private projectFromPath(raw: string): string {
+    let project = this.projectsFromPaths.get(raw)
+    if (project === undefined) {
+      project = this.projectOf(raw)
+      this.projectsFromPaths.set(raw, project)
+    }
+    return project
+  }
+
+  private projectOf(raw: string): string {
     const segments = this.pathSegments(raw)
     const last = segments[segments.length - 1] ?? ''
     const file = /\.[A-Za-z0-9]+$/.test(last) ? segments.pop() ?? '' : ''
@@ -1099,12 +1200,25 @@ export class Singularity {
   }
 
   private topicScoreForText(topic: TopicDefinition, text: string): number {
+    let hits = this.topicHits.get(topic)
+    if (!hits) {
+      hits = new Map<string, number>()
+      this.topicHits.set(topic, hits)
+    }
+    const known = hits.get(text)
+    if (known !== undefined) return known
     const lower = text.toLowerCase()
     let score = 0
     for (const term of topic.terms) {
-      const matches = lower.match(new RegExp(`\\b${term}\\b`, 'g'))
+      let pattern = this.termPatterns.get(term)
+      if (!pattern) {
+        pattern = new RegExp(`\\b${term}\\b`, 'g')
+        this.termPatterns.set(term, pattern)
+      }
+      const matches = lower.match(pattern)
       score += matches?.length ?? 0
     }
+    hits.set(text, score)
     return score
   }
 
@@ -1145,14 +1259,10 @@ export class Singularity {
     const artifacts: string[] = []
 
     for (const segment of segments) {
-      const stripped = this.stripToolPayloads(segment.text)
-      for (const summary of stripped.summaries) artifacts.push(summary)
-      const source = stripped.prose
-      if (source.trim().length < 12) continue
+      const read = this.readSegmentEvidence(segment.text)
+      for (const summary of read.summaries) artifacts.push(summary)
 
-      for (const sentence of this.evidenceSentences(source)) {
-        const bucket = this.classifyEvidence(sentence)
-        if (!bucket || !this.admitsEvidence(bucket, sentence)) continue
+      for (const { bucket, sentence } of read.sentences) {
         const line = `[${segment.marker}] ${sentence}`
         const dated = { line, sentence, index: segment.index }
         if (bucket === 'completed') completed.push(dated)
@@ -1163,7 +1273,7 @@ export class Singularity {
         else decisions.push(line)
       }
 
-      for (const artifact of this.extractArtifacts(source)) {
+      for (const artifact of read.artifacts) {
         artifacts.push(artifact)
       }
     }
@@ -1198,6 +1308,25 @@ export class Singularity {
       order,
       superseded: [...closed].filter((line) => !order.has(line)),
     }
+  }
+
+  /** One segment text read for evidence (tool summaries, admitted sentences, artifacts), once per process() call. */
+  private readSegmentEvidence(text: string): SegmentEvidence {
+    const cached = this.segmentReads.get(text)
+    if (cached) return cached
+    const stripped = this.stripToolPayloads(text)
+    const read: SegmentEvidence = { summaries: stripped.summaries, sentences: [], artifacts: [] }
+    const source = stripped.prose
+    if (source.trim().length >= 12) {
+      for (const sentence of this.evidenceSentences(source)) {
+        const bucket = this.classifyEvidence(sentence)
+        if (!bucket || !this.admitsEvidence(bucket, sentence)) continue
+        read.sentences.push({ bucket, sentence })
+      }
+      read.artifacts = this.extractArtifacts(source)
+    }
+    this.segmentReads.set(text, read)
+    return read
   }
 
   /**
@@ -1277,6 +1406,15 @@ export class Singularity {
   }
 
   private signalScore(text: string): number {
+    let score = this.signalScores.get(text)
+    if (score === undefined) {
+      score = this.scoreSignal(text)
+      this.signalScores.set(text, score)
+    }
+    return score
+  }
+
+  private scoreSignal(text: string): number {
     const stripped = this.stripToolPayloads(text)
     if (stripped.summaries.length && stripped.prose.trim().length < 12) return 0
     const source = stripped.summaries.length ? stripped.prose : text
@@ -1341,6 +1479,15 @@ export class Singularity {
   }
 
   private stripToolPayloads(text: string): { prose: string; summaries: string[] } {
+    let stripped = this.strippedTexts.get(text)
+    if (!stripped) {
+      stripped = this.stripToolBlocks(text)
+      this.strippedTexts.set(text, stripped)
+    }
+    return stripped
+  }
+
+  private stripToolBlocks(text: string): { prose: string; summaries: string[] } {
     const lines = text.split('\n')
     const kept: string[] = []
     const summaries: string[] = []
@@ -1517,6 +1664,15 @@ export class Singularity {
   }
 
   private extractArtifacts(text: string): string[] {
+    let artifacts = this.artifactLists.get(text)
+    if (!artifacts) {
+      artifacts = this.findArtifacts(text)
+      this.artifactLists.set(text, artifacts)
+    }
+    return artifacts
+  }
+
+  private findArtifacts(text: string): string[] {
     const artifacts: string[] = []
 
     for (const line of text.split(/\r?\n/)) {
@@ -2222,12 +2378,32 @@ export class Singularity {
     return { text: out + text.slice(cursor), blocks }
   }
 
+  // Keys run __VANTA_FENCE_0__, __VANTA_FENCE_1__, ... and are replaced in that order. A key the text does not hold
+  // replaces nothing, so go straight to the next key it holds; look again after each replacement (a fence body may
+  // hold key-like text).
   private restoreProtected(text: string, blocks: Map<string, string>): string {
     let restored = text
-    for (const [key, value] of blocks.entries()) {
-      restored = restored.replaceAll(key, value)
+    for (let index = this.nextFenceKey(restored, 0, blocks.size); index >= 0; index = this.nextFenceKey(restored, index + 1, blocks.size)) {
+      const key = `__VANTA_FENCE_${index}__`
+      restored = restored.replaceAll(key, blocks.get(key) ?? '')
     }
     return restored
+  }
+
+  /** The smallest index in [from, count) whose key `__VANTA_FENCE_<index>__` occurs in the text; -1 when none does. */
+  private nextFenceKey(text: string, from: number, count: number): number {
+    const prefix = '__VANTA_FENCE_'
+    let best = -1
+    for (let at = text.indexOf(prefix); at >= 0; at = text.indexOf(prefix, at + 1)) {
+      let end = at + prefix.length
+      while (end < text.length && text.charCodeAt(end) >= 48 && text.charCodeAt(end) <= 57) end += 1
+      const digits = text.slice(at + prefix.length, end)
+      if (!digits || !text.startsWith('__', end)) continue
+      const index = Number(digits)
+      if (String(index) !== digits || index < from || index >= count) continue
+      if (best < 0 || index < best) best = index
+    }
+    return best
   }
 
   private replaceLiteral(text: string, needle: string, replacement: string): { text: string; count: number } {
@@ -2295,6 +2471,15 @@ export class Singularity {
   }
 
   private detailSignature(text: string): string {
+    let signature = this.signatures.get(text)
+    if (signature === undefined) {
+      signature = this.signatureOf(text)
+      this.signatures.set(text, signature)
+    }
+    return signature
+  }
+
+  private signatureOf(text: string): string {
     return text
       .toLowerCase()
       .replace(/^\s*-\s*/, '')
@@ -2465,6 +2650,15 @@ export class Singularity {
   }
 
   private hasWorkSignal(text: string): boolean {
+    let signal = this.workSignals.get(text)
+    if (signal === undefined) {
+      signal = this.findWorkSignal(text)
+      this.workSignals.set(text, signal)
+    }
+    return signal
+  }
+
+  private findWorkSignal(text: string): boolean {
     const prose = this.turnProse(text)
     const plain = this.stripNoise(prose)
     if (plain.trim() && this.hasConcreteArtifact(plain)) return true
@@ -2965,7 +3159,11 @@ export class Singularity {
     }
     const unique: string[] = []
     const seen = new Set<string>()
+    // A match met again gives the same file: already listed or already turned down.
+    const tried = new Set<string>()
     for (let index = matches.length - 1; index >= 0; index -= 1) {
+      if (tried.has(matches[index])) continue
+      tried.add(matches[index])
       const file = readWhole.has(matches[index]) ? matches[index].replace(/(^|[\\/])t(?=test[_.-]|suno-)/gi, '$1') : this.presentFile(matches[index].replace(/[.,;:)]+$/, ''))
       if (/^https?:\/\//i.test(file) || /chatboxai\.app/i.test(file)) continue
       if (!this.isCodeOrConfigFile(file)) continue
@@ -2974,15 +3172,20 @@ export class Singularity {
       seen.add(key)
       unique.push(file)
     }
-    const canonical = (file: string) => file.replace(/[\\/]+/g, '/').toLowerCase()
-    return unique
-      .filter((file) => !unique.some((other) => {
+    // Canonical forms computed once; the first four files that are not the tail of a longer one, in order.
+    const canonical = unique.map((file) => file.replace(/[\\/]+/g, '/').toLowerCase())
+    const kept: string[] = []
+    for (let index = 0; index < unique.length && kept.length < 4; index += 1) {
+      const file = unique[index]
+      const short = canonical[index]
+      const covered = unique.some((other, at) => {
         if (other === file) return false
-        const long = canonical(other)
-        const short = canonical(file)
+        const long = canonical[at]
         return long.length > short.length && (long.endsWith(short) || long.endsWith(`/${short}`))
-      }))
-      .slice(0, 4)
+      })
+      if (!covered) kept.push(file)
+    }
+    return kept
   }
 
   private redactSecrets(text: string): string {
