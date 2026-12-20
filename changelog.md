@@ -13,14 +13,14 @@
 - **Imperative rules are found** ("Never push without my word", "Do not rename ..."). A descriptive "don't touch X" is not mistaken for a rule.
 - **Insight blocks are gone.** The decorative "Insight" boxes some sessions print no longer appear anywhere in the capsule.
 - **Tool calls name what they touched.** The one-line `exec:` entries show the real command or file, not a bare tool label.
-- **Paths stay whole.** Windows paths, dotted folders (`.git`, `v2.1`) and long paths with many segments are no longer chopped or stripped of letters, including paths inside JSON-escaped summaries.
+- **Paths stay whole.** Windows paths, dotted folders (`.git`, `app.v2`) and long paths with many segments are no longer chopped or stripped of letters, including paths inside JSON-escaped summaries.
 - **Negations survive.** "isn't", "doesn't", "ISN'T" keep their "not"; "never push without approval" keeps its "without". A line like "the importer is not merged" no longer reads as merged.
 - **Decisions keep their meaning.** Past decisions ("we decided to keep the hourly cache") are kept, questions are never filed as decisions, and negated decisions are not read as positive ones.
 - **Standing rules and final status summaries are kept.** A rule or an "is your call" line is no longer dropped just because it names no file or command, and a closing status list ("What's in it: ...") survives long sessions.
 - **The newest state wins.** A later state outranks an older one: a "not pushed yet" item closes once a later line says it was pushed, and an all-clear is not an open item. A superseded item only closes the same item, not its neighbors.
 - **OPEN LOOPS never reads "none" while items are open.** The last reply's closing question leads the section, and when every open item already shows under pending, it points there instead of saying "none clearly detected".
 - **The session map follows the session.** It marks late and final states by density across the session instead of by position alone.
-- **Commits list only what the session made.** Hashes the session pushed or committed come first; hashes it only quoted, or read from another repo's `git log`, are no longer listed as its work. Sessions with no tool activity (chat exports) work as before.
+- **Commits list only what the session made.** Hashes the session pushed or committed come first; hashes it only quoted in conversation, or read from another repo's `git log`, are no longer listed as its work. Subagent reports still count. Sessions with no tool activity (chat exports) work as before.
 - **Key commands are real commands.** The list holds actual commands, files and links, not result JSON, `update_plan` entries or "Bash <word>" labels.
 - **Topic names are real subjects.** Filler words, names that are only a longer name's first letters, and inflected common words no longer become topic labels.
 - **No empty topic clusters.** A cluster with no real line is dropped whole instead of printing a bare heading, and only the capsule's own cluster headings count as clusters (a changelog line pasted in the last message no longer confuses the story cut).
@@ -43,6 +43,7 @@
 - A topic cluster's section heading (key actions, decisions, open loops, commands) can print with nothing under it when the story budget is tight.
 - Names that look invented are kept out of topic names but can still appear in lists.
 - Rules that live only in the agent's own memory files, and are never written or read during the session, cannot reach the capsule.
+- The decisions and rules sections can be empty when a session never states them in prose.
 - The compressed detail streams drop small words and can read terse.
 - For a `.jsonl`, the headline "before" figure is the read transcript, not the raw file.
 
