@@ -135,7 +135,7 @@ const memoryWrite = (name: string, input: unknown): { base: string; body: string
 }
 
 const GIT_CREATED = /\[[A-Za-z][\w./-]*\s+[0-9a-f]{7,40}\]/
-const GIT_PUSH_RANGE = /\b[0-9a-f]{7,40}\.\.\.?[0-9a-f]{7,40}\b/
+const GIT_PUSH_RANGE = /\b[0-9a-f]{7,40}\.\.\.?[0-9a-f]{7,40}[ \t]+\S+[ \t]*->[ \t]*\S/
 const COMMIT_LINE = /\b(?:commit|commits|committed)\b[^\n]*\b[0-9a-f]{7,40}\b/i
 const GIT_LINES = 5
 const GIT_LINE_CHARS = 120

@@ -2700,9 +2700,9 @@ export class Singularity {
       if (this.isCommitHash(match[1])) dropped.add(match[1].toLowerCase())
     }
 
-    // A push result `abc1234..def5678` names the pushed head (the right side). The range is then blanked so the left side is never read as a log line.
+    // A push result `abc1234..def5678  feat/x -> feat/x` (git push's own shape; never a diff `index a..b` line) names the pushed head (the right side). The range is then blanked so the left side is never read as a log line.
     const pushed: string[] = []
-    const logSource = hashSource.replace(/\b([0-9a-f]{7,40})\.\.\.?([0-9a-f]{7,40})\b/gi, (_range, _from: string, to: string) => {
+    const logSource = hashSource.replace(/\b([0-9a-f]{7,40})\.\.\.?([0-9a-f]{7,40})(?=[ \t]+\S+[ \t]*->[ \t]*\S)/gi, (_range, _from: string, to: string) => {
       if (this.isCommitHash(to)) pushed.unshift(to.toLowerCase())
       return ' '
     })

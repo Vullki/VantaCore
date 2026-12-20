@@ -179,6 +179,7 @@ try {
   const extras = many.split(' | ').slice(1)
   check('R26: eight git lines keep only five, each at most 120 chars', extras.length === 5 && extras.every((e) => e.length <= 120), `${extras.length} extras`)
   check('R26: a push range line is kept', summaryOf('Bash', `${'pass '.repeat(60)}\n   abc1234..def5678  feat/x -> feat/x`).includes('abc1234..def5678'))
+  check('R26: a diff "index a..b" line is not kept', !summaryOf('Bash', `${'pass '.repeat(60)}\nindex 5ace07e..f0cb34b 100644`).includes('f0cb34b'))
   check('R26: a commit word line is kept for Agent only', summaryOf('Agent', `${'a '.repeat(150)}\nCommit: ffff666 fix`).includes('ffff666') && !summaryOf('Bash', `${'a '.repeat(150)}\nCommit: ffff666 fix`).includes('ffff666'))
   check('R26: a line already inside the summary is not repeated', !/\] fix \| \[feat/.test(summaryOf('Bash', '[feat/x bbbb222] fix')) && summaryOf('Bash', '[feat/x bbbb222] fix') === '[feat/x bbbb222] fix')
 }

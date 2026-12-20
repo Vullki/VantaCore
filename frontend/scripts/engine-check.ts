@@ -546,6 +546,10 @@ const proseLines = commitLinesOf(viaReader(bash('git commit -m one', '[feat/x bb
 check('R27: assistant prose "git reset --hard HEAD~1" does not drop the own commit', proseLines[0] === 'bbbb222' && !proseLines.some((line) => line.includes('dropped')), proseLines.join(' | '))
 const userRevertLines = commitLinesOf(viaReader(bash('git commit -m one', '[feat/x bbbb222] one')).replace('Please fix', 'Do not git revert 9abc123 again. Please fix'))
 check('R27: a user "git revert 9abc123" phrase prints no "(dropped)"', !userRevertLines.some((line) => line.includes('9abc123') || line.includes('dropped')), userRevertLines.join(' | '))
+const diffOut = commitsOf(viaReader(bash('git commit -m fix', '[feat/x bbbb222] fix'), bash('git diff', `${'diff line '.repeat(30)}\ndiff --git a/tidal/src/feed.ts b/tidal/src/feed.ts\nindex 5ace07e..f0cb34b 100644\n--- a/tidal/src/feed.ts`)))
+check('push shape: a git diff "index a..b 100644" line is not a commit', diffOut === 'bbbb222', diffOut)
+const forced = commitsOf(viaReader(bash('git push -f', `To github.com:sam/tidal.git\n + abc1234...def5678 main -> main (forced update)`)))
+check('push shape: a forced update "a...b main -> main" lists the right side', forced.split(',')[0] === 'def5678' && !forced.includes('abc1234'), forced)
 const agentThenProse = commitsOf(toolTurns('exec: Agent review the diff\n{"ok":true,"tool":"Agent","summary":"Looks fine."}', 'I committed cccc333 earlier.'))
 check('R23: prose after an Agent part (blank line between) is not subagent output', !agentThenProse.includes('cccc333'), agentThenProse)
 
