@@ -10,39 +10,41 @@
 
 ### Fixed
 - **Rules saved in memory files reach the capsule.** Memory-file and `CLAUDE.md` writes are kept (each capped, secrets still redacted), so "Never deploy on Fridays" or "Always run the check before every commit" now appear under DO NOT REPEAT.
+- **More secret shapes are redacted.** Google, Slack, GitLab, Hugging Face, npm and PyPI tokens, API-key headers and TOKEN/SECRET/PASSWORD/API_KEY assignments are masked before anything reaches the capsule, now that commands and memory notes are kept.
 - **Imperative rules are found** ("Never push without my word", "Do not rename ..."). A descriptive "don't touch X" is not mistaken for a rule.
 - **Insight blocks are gone.** The decorative "Insight" boxes some sessions print no longer appear anywhere in the capsule.
 - **Tool calls name what they touched.** The one-line `exec:` entries show the real command or file, not a bare tool label.
 - **Paths stay whole.** Windows paths, dotted folders (`.git`, `app.v2`) and long paths with many segments are no longer chopped or stripped of letters, including paths inside JSON-escaped summaries.
 - **Negations survive.** "isn't", "doesn't", "ISN'T" keep their "not"; "never push without approval" keeps its "without". A line like "the importer is not merged" no longer reads as merged.
-- **Decisions keep their meaning.** Past decisions ("we decided to keep the hourly cache") are kept, questions are never filed as decisions, and negated decisions are not read as positive ones.
+- **Decisions keep their meaning.** Past decisions ("we decided to keep the hourly cache") are kept, questions, however long, are never filed as decisions, and negated decisions are not read as positive ones.
 - **Standing rules and final status summaries are kept.** A rule or an "is your call" line is no longer dropped just because it names no file or command, and a closing status list ("What's in it: ...") survives long sessions.
 - **The newest state wins.** A later state outranks an older one: a "not pushed yet" item closes once a later line says it was pushed, and an all-clear is not an open item. A superseded item only closes the same item, not its neighbors.
 - **OPEN LOOPS never reads "none" while items are open.** The last reply's closing question leads the section, and when every open item already shows under pending, it points there instead of saying "none clearly detected".
 - **The session map follows the session.** It marks late and final states by density across the session instead of by position alone.
-- **Commits list only what the session made.** Hashes the session pushed or committed come first; hashes it only quoted in conversation, or read from another repo's `git log`, are no longer listed as its work. Subagent reports still count. Sessions with no tool activity (chat exports) work as before.
+- **The session's own commits come first.** Hashes the session pushed or committed lead the list, and hashes it only quoted in conversation are no longer listed as its work. Subagent reports still count, and `git fetch` output is not a push. Sessions with no tool activity (chat exports) work as before.
 - **Key commands are real commands.** The list holds actual commands, files and links, not result JSON, `update_plan` entries or "Bash <word>" labels.
 - **Topic names are real subjects.** Filler words, names that are only a longer name's first letters, and inflected common words no longer become topic labels.
 - **No empty topic clusters.** A cluster with no real line is dropped whole instead of printing a bare heading, and only the capsule's own cluster headings count as clusters (a changelog line pasted in the last message no longer confuses the story cut).
 
 ### Changed
 - **Story cut.** Story lines (status lines, summaries) now compete with raw command lines by score, so a final status line outlasts a long shell chain. Open loops, key actions and decisions are cut only after every story and command line is gone, and on a tie the older line goes first.
-- **Speed.** The same capsule, byte for byte, in less time: a generated 2 MB input drops from about 1.6 s to about 0.2 s, and a line holding hundreds of paths stays linear.
+- **Speed.** The same capsule, byte for byte, in less time: a generated 2 MB input drops from about 1.6 s to about 0.3 s, and a line holding hundreds of paths stays linear.
 - Service worker cache renamed `vantacore-v4.9.1`. Header and footer label stays V4.9.
 
 ### Measured
 - Private 1.6 million character benchmark: 96.28% compression, so the published 96.2% floor holds. All code blocks protected.
-- 25 real Claude Code sessions (200 K to 1 M characters after reading): 143 printed topic clusters, 0 empty, 0 crashes, slowest 303 ms. On the 19 sessions both versions read, 4.9.1 is faster on every one (slowest 616 ms to 198 ms on the same file). 4.9.0 left 6 empty clusters in 4 of those 19.
-- The same long real session scored in the 4.9.0 entry: automatic score 20 of 43 (4.9.0: 21), one fact lower. Gained: the session's final status summary, two standing rules and a launch item. Lost: two lines that matched only through file names, one platform-stats line and one incidental mention.
+- 25 real Claude Code sessions (200 K to 1 M characters after reading): 143 printed topic clusters, 0 empty, 0 crashes, slowest 303 ms. On the 19 sessions both versions read, 4.9.1 is faster on every one (slowest 616 ms to 193 ms on the same file). 4.9.0 left 6 empty clusters in 4 of those 19.
+- The same long real session scored in the 4.9.0 entry: automatic score 20 of 43 (4.9.0: 21), one fact lower. Gained: a standing rule, a launch item and a how-to. Lost: one line that matched only through a file name, one platform-stats line (two facts) and one incidental mention.
 - A second real long session, scored against an answer key written before the test: 13 of 16 facts (4.9.0: 4).
-- `npm run contract:check`: 37 checks on one synthetic session with a trap per fixed item above, all passing.
+- `npm run contract:check`: 45 checks on two synthetic sessions (a long one and a dense one) and eight small ones for secret shapes, with a trap per fixed item, all passing; the rest are pinned by `npm run engine:check`.
 
 ### Known limits
 - OPEN LOOPS / NEXT ACTIONS lists what "pending" and "next likely step" did not already show, so in long sessions it can hold older leftovers while the newest open items sit under pending.
 - Rules written in Arabic or Russian are kept as text but not filed as rules.
 - A topic cluster's section heading (key actions, decisions, open loops, commands) can print with nothing under it when the story budget is tight.
-- Names that look invented are kept out of topic names but can still appear in lists.
-- Rules that live only in the agent's own memory files, and are never written or read during the session, cannot reach the capsule.
+- Topic names: any word repeated three or more times that is not among about 1,000 common English words can name a cluster.
+- Rules that live only in the agent's own memory files reach the capsule only when the session writes them; reading a memory file does not bring its rules in.
+- A sentence like "This should not break anything." can be filed as a rule.
 - The decisions and rules sections can be empty when a session never states them in prose.
 - The compressed detail streams drop small words and can read terse.
 - For a `.jsonl`, the headline "before" figure is the read transcript, not the raw file.
