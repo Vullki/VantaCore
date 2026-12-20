@@ -645,19 +645,56 @@ const oneOut = capNarrativeForTest(capOf(capCluster(1, 'alpha', steps('alpha', 4
 check('E: a single cluster over budget is kept (2 real bullets, its summary too)', capShape(oneOut) === '## [CLUSTER-01: tidal alpha] real=2' && oneOut.includes('summary: 4 signal segments'), capShape(oneOut))
 
 // A cluster with 1 real bullet (the lowest-scored line in the capsule) is at its floor: it keeps that bullet.
+// Placeholder lines go first, so the budget is the story the rule must leave with them removed.
+const noFallback = (capsule: string): string => capsule.split('\n').filter((line) => line !== '- no high-signal detail lines isolated').join('\n')
 const lowIn = capOf(capCluster(1, 'alpha', steps('alpha', 4)), capCluster(2, 'beta', steps('beta', 1, 'early-session')))
-const lowOut = capNarrativeForTest(lowIn, storyChars(capOf(capCluster(1, 'alpha', steps('alpha', 2)), capCluster(2, 'beta', steps('beta', 1, 'early-session')))) + 5)
+const lowOut = capNarrativeForTest(lowIn, storyChars(noFallback(capOf(capCluster(1, 'alpha', steps('alpha', 2)), capCluster(2, 'beta', steps('beta', 1, 'early-session'))))) + 5)
 const lowClusters = capClusters(lowOut)
 check('E: a cluster with 1 real bullet is kept at 1', lowClusters[1]?.heading === '## [CLUSTER-02: tidal beta]' && lowClusters[1]?.real === 1, capShape(lowOut))
-check('E: the bigger cluster is trimmed instead, never below 2', lowClusters[0]?.real !== undefined && lowClusters[0].real >= 2 && lowClusters[0].real < 4, capShape(lowOut))
+check('E: the bigger cluster is trimmed instead, to exactly its floor of 2', lowClusters[0]?.real === 2, capShape(lowOut))
 
 // A bare cluster (fallback lines only) in the middle never prints over budget; the clusters after it keep their numbers.
 const bareIn = capOf(capCluster(1, 'alpha', steps('alpha', 3)), capCluster(2, 'beta', []), capCluster(3, 'gamma', steps('gamma', 3)))
 const bareOut = capNarrativeForTest(bareIn, storyChars(bareIn) - 10)
 check('E: a bare cluster is dropped whole, the others untouched and not renumbered', capShape(bareOut) === '## [CLUSTER-01: tidal alpha] real=3 | ## [CLUSTER-03: tidal gamma] real=3', capShape(bareOut))
 
-// Under budget nothing changes.
-check('E: under budget the capsule is unchanged', capNarrativeForTest(bareIn, storyChars(bareIn) + 100) === bareIn)
+// Under budget nothing changes, unless a cluster is bare (R33): it never prints, under budget too.
+check('E: under budget a capsule without a bare cluster is unchanged', capNarrativeForTest(twoIn, storyChars(twoIn) + 100) === twoIn)
+const bareUnder = capNarrativeForTest(capOf(capCluster(1, 'alpha', steps('alpha', 3)), capCluster(2, 'beta', [])), 100_000)
+check('E R33: under budget a bare cluster beside a real one is dropped, the real one untouched', bareUnder === capOf(capCluster(1, 'alpha', steps('alpha', 3))), capShape(bareUnder))
+const loneBare = capOf(capCluster(1, 'alpha', []))
+check('E R33: a lone bare CLUSTER-01 stays (under budget untouched, over budget still printed)', capNarrativeForTest(loneBare, 100_000) === loneBare && capShape(capNarrativeForTest(loneBare, 100)) === '## [CLUSTER-01: tidal alpha] real=0', capShape(capNarrativeForTest(loneBare, 100)))
+
+// I1: only the capsule's own `## [CLUSTER-NN: ...]` headings are clusters. A Keep-a-Changelog heading kept verbatim in
+// the last user message is not a cluster: it is never dropped from WHERE IT STOPPED and never counts as a printed cluster.
+const stopOf = (capsule: string): string => capsule.slice(capsule.indexOf('## WHERE IT STOPPED'), capsule.indexOf('## SESSION MAP'))
+const changelogHead = [
+  '# VantaCore Memory Capsule',
+  'token estimate: approximate: ceil(characters / 4)',
+  '',
+  '## WHERE IT STOPPED',
+  'last user message:',
+  'Add these two headings to changelog.md before we tag:',
+  '## [0.9.0] - 2026-12-20',
+  '## [0.8.0] - 2026-12-01',
+  'Then tag it.',
+  'last assistant reply:',
+  'Added both headings to changelog.md and tagged v0.9.0.',
+  'last commits/files:',
+  '- 4d1e7aa',
+  '- changelog.md',
+  'stated next step:',
+  'none stated',
+  '',
+  ...capHead.slice(3),
+]
+const changelogIn = [...changelogHead, ...capCluster(1, 'alpha', steps('alpha', 4)), ...capCluster(2, 'beta', steps('beta', 4))].join('\n')
+const changelogOut = capNarrativeForTest(changelogIn, 300)
+check('E I1: "## [0.9.0]" lines in the last user message stay in WHERE IT STOPPED (over budget)', stopOf(changelogOut) === stopOf(changelogIn), stopOf(changelogOut))
+check('E I1: they never count as clusters: CLUSTER-01 kept at its floor, CLUSTER-02 dropped', capShape(changelogOut) === '## [CLUSTER-01: tidal alpha] real=2', capShape(changelogOut))
+const changelogTail = '\n\nUser: Add these two headings to changelog.md before we tag:\n## [0.9.0] - 2026-12-20\n## [0.8.0] - 2026-12-01\nThen tag it.\n\nAssistant: Added both headings to changelog.md and tagged v0.9.0 (commit 4d1e7aa). npm test passed.\n'
+const changelogEnd = new Singularity().process(input + changelogTail).compressed
+check('E I1 end to end: both changelog headings reach WHERE IT STOPPED, 6 clusters print', stopOf(changelogEnd).includes('[0.9.0] - 2026-12-20') && stopOf(changelogEnd).includes('[0.8.0] - 2026-12-01') && capClusters(changelogEnd).length === 6, `${capClusters(changelogEnd).length} clusters\n${stopOf(changelogEnd).split('\n').slice(0, 6).join('\n')}`)
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`)

@@ -8,6 +8,8 @@ const MAX_DETAIL_SNIPPETS_PER_CLUSTER = 32
 const CLUSTER_BULLET_FLOOR = 2
 /** The placeholder lines the cluster renderer prints for an empty list or detail stream: never real bullets. */
 const CLUSTER_FALLBACK_LINE = /^(?:- )?(?:no completed action isolated in this cluster|none isolated|no high-signal detail lines isolated)$/
+/** The capsule's own cluster heading. A bare `## [` (a changelog heading kept in the last user message) is not one. */
+const CLUSTER_HEADING = /^## \[CLUSTER-\d+: .+\]$/
 const NARRATIVE_BUDGET_FLOOR = 6400
 const NARRATIVE_BUDGET_CAP = 60000
 const NARRATIVE_BUDGET_GROWTH = 22
@@ -3026,7 +3028,7 @@ export class Singularity {
     if (line === '## DECISION LOG') return true
     if (line === '## KEY COMMANDS / FILES / ARTIFACTS') return true
     if (line === '## REFERENCE DICTIONARY') return true
-    return /^## \[CLUSTER-\d+: .+\]$/.test(line)
+    return CLUSTER_HEADING.test(line)
   }
 
   private demoteForeignHeadings(text: string): string {
@@ -3045,10 +3047,10 @@ export class Singularity {
     const dictStart = lines.findIndex((line, index) => !fenced[index] && line.startsWith('## REFERENCE DICTIONARY'))
     let dictEnd = -1
     if (dictStart >= 0) {
-      const next = lines.findIndex((line, index) => index > dictStart && !fenced[index] && line.startsWith('## ['))
+      const next = lines.findIndex((line, index) => index > dictStart && !fenced[index] && CLUSTER_HEADING.test(line))
       dictEnd = next < 0 ? lines.length : next
     }
-    const clusterStart = lines.findIndex((line, index) => !fenced[index] && line.startsWith('## ['))
+    const clusterStart = lines.findIndex((line, index) => !fenced[index] && CLUSTER_HEADING.test(line))
     if (clusterStart < 0) return output
 
     const narrativeLength = () => {
@@ -3060,13 +3062,12 @@ export class Singularity {
       return total
     }
 
-    if (narrativeLength() <= budget) return output
     const dropCluster = (span: ClusterSpan): void => {
       lines.splice(span.start, span.end - span.start)
       fenced.splice(span.start, span.end - span.start)
     }
 
-    // A cluster with no real bullet never prints: its heading only costs room. The last cluster left always stays.
+    // A cluster with no real bullet never prints, under budget too: its heading only costs room. A lone cluster stays.
     // From the last span, so the earlier spans keep their indexes.
     const spans = this.clusterSpans(lines, fenced, clusterStart)
     let printed = spans.length
@@ -3075,6 +3076,7 @@ export class Singularity {
       dropCluster(spans[index])
       printed -= 1
     }
+    if (narrativeLength() <= budget) return lines.join('\n')
 
     // Trim each cluster down toward its floor of real bullets, the lowest-scored line first.
     let guard = 0
@@ -3106,7 +3108,7 @@ export class Singularity {
       const line = lines[index]
       if (line.startsWith('## ')) {
         if (open) open.end = index
-        open = line.startsWith('## [') ? { start: index, end: lines.length, real: 0 } : null
+        open = CLUSTER_HEADING.test(line) ? { start: index, end: lines.length, real: 0 } : null
         if (open) spans.push(open)
       } else if (open && line.startsWith('- ') && !CLUSTER_FALLBACK_LINE.test(line)) {
         open.real += 1
@@ -3121,42 +3123,33 @@ export class Singularity {
 
   /** The next cluster line to cut: a fallback line any time, a real bullet only while its cluster is above its floor. */
   private lowestBudgetLine(lines: string[], clusterStart: number, fenced: boolean[]): number {
-    let section: 'detail' | 'list' | 'other' = 'other'
-    let cluster = clusterStart
-    const real = new Map<number, number>()
-    const details: Array<{ index: number; score: number; cluster: number; fallback: boolean }> = []
-    const lists: Array<{ index: number; score: number; cluster: number; fallback: boolean }> = []
-    for (let index = clusterStart; index < lines.length; index += 1) {
-      if (fenced[index]) continue
-      const line = lines[index]
-      if (line.startsWith('## [')) {
-        section = 'other'
-        cluster = index
-        continue
+    const details: Array<{ index: number; score: number }> = []
+    const lists: Array<{ index: number; score: number }> = []
+    for (const span of this.clusterSpans(lines, fenced, clusterStart)) {
+      const aboveFloor = span.real > CLUSTER_BULLET_FLOOR
+      let section: 'detail' | 'list' | 'other' = 'other'
+      for (let index = span.start + 1; index < span.end; index += 1) {
+        if (fenced[index]) continue
+        const line = lines[index]
+        if (line === 'compressed detail stream:') {
+          section = 'detail'
+          continue
+        }
+        if (line === 'key actions:' || line === 'decisions:' || line === 'open loops:' || line === 'important commands/files:') {
+          section = 'list'
+          continue
+        }
+        if (line.startsWith('summary:')) {
+          section = 'other'
+          continue
+        }
+        if (!line.startsWith('- ') || (!aboveFloor && !CLUSTER_FALLBACK_LINE.test(line))) continue
+        const score = this.signalScore(line) + this.markerRankFromLine(line)
+        if (section === 'detail') details.push({ index, score })
+        else if (section === 'list') lists.push({ index, score })
       }
-      if (line === 'compressed detail stream:') {
-        section = 'detail'
-        continue
-      }
-      if (line === 'key actions:' || line === 'decisions:' || line === 'open loops:' || line === 'important commands/files:') {
-        section = 'list'
-        continue
-      }
-      if (line.startsWith('summary:')) {
-        section = 'other'
-        continue
-      }
-      if (!line.startsWith('- ')) continue
-      const fallback = CLUSTER_FALLBACK_LINE.test(line)
-      if (!fallback) real.set(cluster, (real.get(cluster) ?? 0) + 1)
-      const score = this.signalScore(line) + this.markerRankFromLine(line)
-      if (section === 'detail') details.push({ index, score, cluster, fallback })
-      else if (section === 'list') lists.push({ index, score, cluster, fallback })
     }
-    const cuttable = (line: { cluster: number; fallback: boolean }): boolean =>
-      line.fallback || (real.get(line.cluster) ?? 0) > CLUSTER_BULLET_FLOOR
-    const openDetails = details.filter(cuttable)
-    const pool = openDetails.length ? openDetails : lists.filter(cuttable)
+    const pool = details.length ? details : lists
     if (!pool.length) return -1
     pool.sort((a, b) => a.score - b.score || a.index - b.index)
     return pool[0].index
