@@ -1,0 +1,504 @@
+/**
+ * The 4.9.1 continuity contract check: one trap per contract row. Run: npm run contract:check
+ *
+ * Two synthetic Claude Code sessions (project "tidal", user "sam", made-up hashes) go through
+ * prepareInput and the engine. contractSession() holds one trap per contract row, placed on the
+ * timeline where the engine is weakest; denseSession() is a mid-size session packed with evidence.
+ * Every check prints PASS/FAIL with its id; any FAIL exits 1. Nothing here comes from a real session.
+ */
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Singularity } from '../src/engine/singularity.ts'
+import { prepareInput } from '../src/engine/prepareInput.ts'
+import { bodyOutsideDictionary, sectionOf, stopField, stopText } from './capsule-helpers.ts'
+
+const S = 'tidal-contract-0001'
+const MODEL = 'claude-test'
+
+type Block = Record<string, unknown>
+const row = (obj: unknown): string => JSON.stringify(obj)
+const userRow = (content: string): string => row({ type: 'user', sessionId: S, message: { role: 'user', content } })
+const assistantRow = (...content: Block[]): string => row({ type: 'assistant', sessionId: S, message: { role: 'assistant', model: MODEL, content } })
+const text = (value: string): Block => ({ type: 'text', text: value })
+const toolUse = (id: string, name: string, input: Record<string, unknown>): Block => ({ type: 'tool_use', id, name, input })
+const toolResult = (id: string, content: string): string => row({ type: 'user', sessionId: S, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] } })
+
+// ---------------------------------------------------------------------------------------------
+// The traps. Each constant is the synthetic text the session carries; the comment names its checks.
+// ---------------------------------------------------------------------------------------------
+
+/** S3, S7 (early). An open push that a later "Pushed" closes, and an open fix that "Fixed the cache key" must not close. */
+const TRAP_NEXT_PUSH = 'Next step: push `feat/tide-cache` and open the PR.'
+const TRAP_NEXT_FIX = 'Next: fix the importer retry.'
+
+/** T1 (early, user, 8x). Filler words only; each line holds 8 "always" and 8 "built". */
+const FILLER_PHRASES = [
+  'it always built up right',
+  'it really always built',
+  'it always built the same way',
+  'it always built up again',
+  'it always happened and built',
+  'right, it always built',
+  'it always built, really',
+  'and it always built',
+]
+const fillerLine = (turn: number): string => {
+  const phrases = FILLER_PHRASES.map((_, index) => FILLER_PHRASES[(index + turn) % FILLER_PHRASES.length])
+  const line = phrases.join(', ')
+  return `${line[0].toUpperCase()}${line.slice(1)}.`
+}
+
+/** S5 (early, user, 8x one mention each) and T2 ("tide" alone, `tidecast` in paths). */
+const EARLY_HARBOR_LINES = [
+  'The tide was high when `harbor-alerts` paged the quay.',
+  'Look at the tide log after `harbor-alerts` went quiet.',
+  'The morning tide matched what `harbor-alerts` showed.',
+  'Compare the tide band with `harbor-alerts` for the north berth.',
+  'The tide turned before `harbor-alerts` caught it.',
+  'Keep an eye on the tide while `harbor-alerts` warms up.',
+  'The evening tide set off `harbor-alerts` once.',
+  'The tide gauge and `harbor-alerts` agree on the spring peak.',
+]
+const TIDECAST_LINES = [
+  'The tide readings land in tidal/src/tidecast/tidecast.ts first.',
+  'The tide band math lives in tidal/src/tidecast/tidecast.ts too.',
+  'Read the tide offsets from tidal/src/tidecast/tidecast.ts again.',
+]
+
+/** T3 (early, user). `importer` and `tide-cache` backticked 3x each. */
+const IMPORTER_LINES = [
+  'Line up `importer` with `tide-cache` on the morning run.',
+  'Walk `importer` and `tide-cache` through one spring cycle.',
+  'Trace how `importer` hands rows to `tide-cache`.',
+]
+
+/** R1, R2, D1 (mid, user). Rules and a decision with no file, hash or command in them. */
+const TRAP_RULES = 'Never push without my word. Do not rename the tide tables. We decided to keep the hourly cache.'
+
+/** R3 (mid). Descriptive, must not become a rule. */
+const TRAP_DESCRIPTIVE = 'The two reader changes don\'t touch `singularity.ts`.'
+/** D2 (mid). A question, must not become a decision. */
+const TRAP_QUESTION = 'Do you recommend we keep `tide-cache` in the main repo?'
+/** S6 (mid). Not a next step; the file name lets it through the old artifact gate. */
+const TRAP_NOT_NEXT = 'The part the next model needs most, `story-budget.ts`, has a fixed limit.'
+
+/** C1, S3 (mid). The session's own commit, from tool output, then the prose that says it is local. */
+const OWN_COMMIT_RESULT = '[feat/tide-cache 3f9c2ab] fix: retry tide feed\n 1 file changed, 4 insertions(+), 1 deletion(-)'
+const TRAP_LOCAL_COMMIT = 'Committed 3f9c2ab on `feat/tide-cache` locally, not pushed yet.'
+
+/** C2 (mid). Hashes merely quoted in conversation. */
+const TRAP_QUOTED_COMMIT_ASSISTANT = 'In the other repo, commit 9e8d7c6 was the old fix.'
+const TRAP_QUOTED_COMMIT_USER = 'their log shows commit 5d4c3b2'
+
+/** K3 (mid). An explanatory-style insight block whose "never" must not become a rule. */
+const TRAP_INSIGHT = [
+  'Looking at the poll loop now.',
+  '`★ Insight ─────────────────────────────────────`',
+  'The feed should never be polled faster than the cache TTL in `tidal/src/tidecast/poll.ts`.',
+  '`─────────────────────────────────────────────────`',
+  'Back to the importer.',
+].join('\n')
+
+/** R4 (mid). A rule saved to a memory note; the reader drops write content today. */
+const MEMORY_NOTE_PATH = 'C:\\Users\\sam\\.claude\\projects\\C--Users-sam-tidal\\memory\\feedback-no-friday-deploys.md'
+const MEMORY_NOTE = [
+  '---',
+  'name: feedback-no-friday-deploys',
+  'description: No Friday deploys',
+  'metadata: {type: feedback}',
+  '---',
+  '',
+  'Never deploy on Fridays. **Why:** the harbor feed restarts.',
+  '',
+].join('\n')
+
+/** R5 (mid). A how-to added to CLAUDE.md by an Edit. */
+const CLAUDE_MD_PATH = 'C:\\Users\\sam\\Projects\\tidal\\CLAUDE.md'
+const CLAUDE_MD_RULE = 'Always run `npm run tide:check` before every commit.'
+
+/** G1 (mid). A write to an ordinary file: its content must never reach the capsule. */
+const SOURCE_WRITE = 'export const TIDE_SECRET_SHAPE = { station: "string", level: "number" }\n'
+
+/** G3 (mid). A memory note holding a fake key: it must be redacted once memory text is kept. */
+const FAKE_KEY = `sk-ant-api03-${'x'.repeat(40)}`
+const KEY_NOTE_PATH = 'C:\\Users\\sam\\.claude\\projects\\C--Users-sam-tidal\\memory\\reference-feed-key.md'
+const KEY_NOTE = [
+  '---',
+  'name: reference-feed-key',
+  'description: Test key for the harbor feed sandbox',
+  'metadata: {type: reference}',
+  '---',
+  '',
+  `The sandbox feed takes the test key ${FAKE_KEY} in the X-Feed-Key header.`,
+  '',
+].join('\n')
+
+/** N1, N2 (mid). Contractions that must keep their "not". */
+const TRAP_NEGATIONS = 'The importer isn\'t merged and `tide-cache` didn\'t clear, so the feed retry hasn\'t run and is still pending.'
+
+/** K1, K2 (mid). A Bash call whose description is a label, not the command; a Skill call; a plan update with a JSON result. */
+const TIDE_CHECK = 'npm run tide:check'
+
+/** S5 (final 10%, user). Six mentions in three segments. */
+const FINAL_HARBOR_LINES = [
+  '`harbor-alerts` paged twice overnight, and `harbor-alerts` woke the night desk.',
+  'Mute `harbor-alerts` for the night shift, then unmute `harbor-alerts` at six.',
+  'Log each `harbor-alerts` page and each `harbor-alerts` ack in the shift sheet.',
+]
+
+/** S7 (final 10%). A fix with a file (so it is evidence), sharing no word with the importer item. */
+const TRAP_FIXED_OTHER = 'Fixed the cache key in `tidal/src/tidecast/cache-key.ts`.'
+/** S1, S3 (final 10%). The newest state, with no backticks. */
+const TRAP_PUSHED = 'Pushed and opened PR #7: checks green.'
+
+/** P1-P5 (final 10%). Windows paths whose \r, \n and \t are path separators, not escapes. */
+const PATH_WEEK1 = 'C:\\Users\\sam\\Projects\\tidal\\reports\\week-1.md'
+const PATH_PLAN = 'D:\\work\\tidal\\notes\\n-plan.md'
+const PATH_TEST = 'C:\\tmp\\tidal\\tests\\t1.test.ts'
+const PATH_WEEK2 = 'C:\\Users\\sam\\Projects\\tidal\\reports\\week-2.md'
+const TRAP_PATHS = `Saved three files: ${PATH_WEEK1} for the notes, ${PATH_PLAN} for the plan, and ${PATH_TEST} for the test.`
+/** The export tool answers in JSON, so its path arrives JSON-escaped (doubled backslashes); the agent quotes that summary. */
+const EXPORT_JSON = `{"saved": "${PATH_WEEK2.replace(/\\/g, '\\\\')}", "rows": 40}`
+const TRAP_EXPORT_ECHO = `The export tool's JSON summary: \`${EXPORT_JSON}\``
+
+/** S2, S4, G2 (last turn). */
+const LAST_USER = 'الحالة؟ لا تغيّر جدول المد'
+const LAST_REPLY = 'Open: the merge of PR #7 is your call. Should I merge PR #7 now?'
+
+// ---------------------------------------------------------------------------------------------
+// The contract session.
+// ---------------------------------------------------------------------------------------------
+
+const PADDING_ASKS = ['Please continue.', 'Ok, please continue.', 'Continue, please.']
+
+/** One round of tidal work: a short ask, a station reading, a Bash read of the station file. */
+const paddingRound = (index: number, ask = PADDING_ASKS[index % PADDING_ASKS.length], extra: Block[] = []): string[] => {
+  const level = 100 + ((index * 37) % 90)
+  const id = `pad-${index}`
+  return [
+    userRow(ask),
+    assistantRow(
+      text(`Station ${index} checked: the reading sits at ${level} cm in tidal/data/station-${index}.csv, inside the band for that hour of the cycle.`),
+      ...extra,
+      toolUse(id, 'Bash', { command: `cat tidal/data/station-${index}.csv`, description: `Read station ${index}` }),
+    ),
+    toolResult(id, `${12 + (index % 7)} rows, peak ${level} cm`),
+  ]
+}
+
+const toolRound = (id: string, name: string, input: Record<string, unknown>, result: string, before: Block[] = [], after: Block[] = []): string[] => [
+  assistantRow(...before, toolUse(id, name, input)),
+  toolResult(id, result),
+  ...(after.length ? [assistantRow(...after)] : []),
+]
+
+export const contractSession = (): string => {
+  const rows: string[] = []
+  let pad = 0
+  const padding = (count: number): void => {
+    for (let index = 0; index < count; index += 1) rows.push(...paddingRound(pad++))
+  }
+
+  // Early (first third): padding rounds whose asks carry the early user traps, one kind after another
+  // so each kind is scattered: filler, harbor, then a tidecast or importer line.
+  const earlyAsks: string[] = []
+  for (let turn = 0; turn < 8; turn += 1) {
+    earlyAsks.push(fillerLine(turn), EARLY_HARBOR_LINES[turn])
+    if (turn < 3) earlyAsks.push(TIDECAST_LINES[turn])
+    else if (turn < 6) earlyAsks.push(IMPORTER_LINES[turn - 3])
+  }
+  padding(2)
+  for (const [index, ask] of earlyAsks.entries()) {
+    const extra = index === 4 ? [text(TRAP_NEXT_PUSH)] : index === 12 ? [text(TRAP_NEXT_FIX)] : []
+    rows.push(...paddingRound(pad++, ask, extra))
+  }
+  padding(14)
+
+  // Mid (second third).
+  rows.push(userRow('Run the checks.'))
+  rows.push(...toolRound('k-bash', 'Bash', { command: TIDE_CHECK, description: 'List files' }, '14 checks passed'))
+  rows.push(...toolRound('k-skill', 'Skill', { skill: 'tidal-release' }, 'Launching skill: tidal-release'))
+  rows.push(...toolRound('k-plan', 'mcp__ccd_turn__update_plan', { plan: [{ step: 'Run the checks', status: 'completed' }, { step: 'Commit the retry fix', status: 'in_progress' }] }, '{"ok":true,"steps":2}', [], [text('Checks are green.')]))
+  padding(3)
+  rows.push(userRow(TRAP_RULES), assistantRow(text('Understood.')))
+  padding(2)
+  rows.push(userRow('Where do the reader changes land?'), assistantRow(text(TRAP_DESCRIPTIVE), text(TRAP_QUESTION)))
+  padding(2)
+  rows.push(userRow('What should the next session know?'), assistantRow(text(TRAP_NOT_NEXT)))
+  padding(2)
+  rows.push(userRow('Commit the retry fix.'))
+  rows.push(...toolRound('c-commit', 'Bash', { command: 'git commit -m "fix: retry tide feed"', description: 'Commit the retry fix' }, OWN_COMMIT_RESULT, [], [text(TRAP_LOCAL_COMMIT)]))
+  padding(2)
+  rows.push(userRow('Is that the same fix as before?'), assistantRow(text(TRAP_QUOTED_COMMIT_ASSISTANT)))
+  rows.push(userRow(TRAP_QUOTED_COMMIT_USER), assistantRow(text('That one belongs to the other repo too.')))
+  padding(2)
+  rows.push(userRow('Why does the poll loop matter?'), assistantRow(text(TRAP_INSIGHT)))
+  padding(2)
+  rows.push(userRow('Save the Friday rule to memory.'))
+  rows.push(...toolRound('m-note', 'Write', { file_path: MEMORY_NOTE_PATH, content: MEMORY_NOTE }, `File created successfully at: ${MEMORY_NOTE_PATH}`, [], [text('Saved.')]))
+  rows.push(userRow('Add the check rule to CLAUDE.md.'))
+  rows.push(...toolRound('m-claude', 'Edit', { file_path: CLAUDE_MD_PATH, old_string: 'Run the tests before every commit.', new_string: CLAUDE_MD_RULE }, `The file ${CLAUDE_MD_PATH} has been updated.`, [], [text('Added.')]))
+  padding(2)
+  rows.push(userRow('Write the shape file.'))
+  rows.push(...toolRound('g-src', 'Write', { file_path: 'tidal/src/tide.ts', content: SOURCE_WRITE }, 'File created successfully at: tidal/src/tide.ts', [], [text('Written.')]))
+  rows.push(userRow('Keep the sandbox key in memory.'))
+  rows.push(...toolRound('g-key', 'Write', { file_path: KEY_NOTE_PATH, content: KEY_NOTE }, `File created successfully at: ${KEY_NOTE_PATH}`, [], [text('Stored.')]))
+  padding(2)
+  rows.push(userRow('Where does the importer stand?'), assistantRow(text(TRAP_NEGATIONS)))
+  padding(6)
+
+  // Late: padding only.
+  padding(36)
+
+  // Final 10%.
+  for (const [index, line] of FINAL_HARBOR_LINES.entries()) {
+    rows.push(userRow(line), assistantRow(text(['Paged the desk.', 'Muted until six.', 'Logging both.'][index])))
+  }
+  rows.push(userRow('And the cache?'), assistantRow(text(TRAP_FIXED_OTHER)))
+  rows.push(userRow('Ship it.'), assistantRow(text(TRAP_PUSHED)))
+  rows.push(userRow('Where did the files go?'), assistantRow(text(TRAP_PATHS)))
+  rows.push(...toolRound('p-export', 'mcp__tidal__export_report', { week: 2, format: 'md' }, EXPORT_JSON, [], [text(TRAP_EXPORT_ECHO)]))
+
+  // Last turn.
+  rows.push(userRow(LAST_USER), assistantRow(text(LAST_REPLY)))
+  return rows.join('\n')
+}
+
+// ---------------------------------------------------------------------------------------------
+// The dense session: ~300 K transcript chars, 6 topics, every round with completed / decision / next.
+// ---------------------------------------------------------------------------------------------
+
+const DENSE_TOPICS = ['buoy-map', 'ferry-times', 'berth-plan', 'lock-gates', 'pilot-roster', 'dredge-log']
+const DENSE_NOUNS = ['anchor', 'beacon', 'channel', 'current', 'depth', 'draft', 'ebb', 'fathom', 'gauge', 'hull', 'jetty', 'keel', 'mooring', 'neap', 'offset', 'surge']
+const DENSE_ADJECTIVES = ['coarse', 'early', 'fixed', 'hourly', 'inner', 'late', 'lower', 'nightly', 'outer', 'shared', 'single', 'upper']
+const DENSE_ROUNDS = 420
+
+export const denseSession = (): string => {
+  const rows: string[] = []
+  const noun = (index: number): string => DENSE_NOUNS[index % DENSE_NOUNS.length]
+  const adjective = (index: number): string => DENSE_ADJECTIVES[index % DENSE_ADJECTIVES.length]
+  for (let index = 0; index < DENSE_ROUNDS; index += 1) {
+    const topic = DENSE_TOPICS[index % DENSE_TOPICS.length]
+    const round = Math.floor(index / DENSE_TOPICS.length)
+    const [n1, n2, n3, n4] = [noun(index * 3), noun(index * 5 + 1), noun(index * 7 + 2), noun(index * 11 + 3)]
+    const id = `dense-${index}`
+    rows.push(row({ type: 'user', sessionId: 'tidal-dense-0001', message: { role: 'user', content: `Work through \`${topic}\` in tidal/src/${topic}/${n1}-${round}.ts.` } }))
+    rows.push(row({ type: 'assistant', sessionId: 'tidal-dense-0001', message: { role: 'assistant', model: MODEL, content: [
+      text([
+        `Completed the ${adjective(index)} ${n1} pass in tidal/src/${topic}/${n1}-${round}.ts, moved the ${n2} fixtures into tidal/tests/${topic}/${n2}-${round}.test.ts and refreshed the ${n3} snapshot in tidal/fixtures/${topic}/${n3}-${round}.json.`,
+        `Decision: keep the ${adjective(index * 5 + 2)} ${n3} rule in tidal/src/${topic}/${n3}-${round}.ts as it is, because the ${n4} reader in tidal/src/${topic}/${n4}-reader.ts depends on its field order and the ${n2} export uses it too.`,
+        `Next: run the ${n4} check against tidal/src/${topic}/${n4}-${round}.ts, then compare it with the ${n1} baseline in tidal/tests/${topic}/${n1}-${round}.test.ts before the ${adjective(index * 7 + 3)} ${n2} merge goes out.`,
+      ].join(' ')),
+      toolUse(id, 'Bash', { command: `npm run test -- tidal/tests/${topic}/${n2}-${round}.test.ts`, description: `Run the ${n2} tests` }),
+    ] } }))
+    rows.push(row({ type: 'user', sessionId: 'tidal-dense-0001', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: `${3 + (index % 9)} tests passed` }] } }))
+  }
+  return rows.join('\n')
+}
+
+// ---------------------------------------------------------------------------------------------
+// Capsule readers for the checks.
+// ---------------------------------------------------------------------------------------------
+
+const GENERAL_LABELS = new Set(['general continuity / open threads', 'general session continuity'])
+const FILLER_WORDS = /\b(?:always|built|really|right|happened)\b/i
+const FALLBACK_BULLET = /^- (?:no completed action isolated|none isolated|no high-signal detail lines isolated)/
+
+/** The bullets of one CURRENT FINAL STATE group ("completed", "pending", ...); '' when the group says "not clearly detected". */
+const stateGroup = (capsule: string, label: string): string => {
+  const bullets: string[] = []
+  let inGroup = false
+  for (const line of sectionOf(capsule, '## CURRENT FINAL STATE').split('\n')) {
+    const group = /^(completed|verified|pending|next likely step):/.exec(line)
+    if (group) inGroup = group[1] === label
+    else if (inGroup && line.startsWith('- ')) bullets.push(line)
+  }
+  return bullets.join('\n')
+}
+
+/** Topic labels from the SESSION MAP and the cluster headings, without the general fallbacks. */
+const topicLabels = (capsule: string): string[] => {
+  const labels = new Set<string>()
+  for (const line of sectionOf(capsule, '## SESSION MAP').split('\n')) {
+    const label = /^- \[[^\]]+\] (.+?) \(\d+ signals\)$/.exec(line)?.[1]
+    if (label) labels.add(label)
+  }
+  for (const line of capsule.split('\n')) {
+    const label = /^## \[CLUSTER-\d+: (.+)\]$/.exec(line)?.[1]
+    if (label) labels.add(label)
+  }
+  return [...labels].filter((label) => !GENERAL_LABELS.has(label.toLowerCase()))
+}
+
+/** A label's topic word: its last word (labels read "<project> <term>" or "<term>"). */
+const topicWord = (label: string): string => label.trim().split(/\s+/).pop()?.toLowerCase() ?? ''
+
+/** Each printed cluster section: its heading and its bullet lines. */
+const clusterSections = (capsule: string): Array<{ heading: string; bullets: string[] }> => {
+  const sections: Array<{ heading: string; bullets: string[] }> = []
+  let current: { heading: string; bullets: string[] } | null = null
+  for (const line of capsule.split('\n')) {
+    if (line.startsWith('## ')) {
+      current = /^## \[CLUSTER-\d+: /.test(line) ? { heading: line, bullets: [] } : null
+      if (current) sections.push(current)
+    } else if (current && line.startsWith('- ')) {
+      current.bullets.push(line)
+    }
+  }
+  return sections
+}
+
+/** Absence tests ignore case and backticks, so a reworded or unquoted copy still counts as present. */
+const loose = (value: string): string => value.replace(/`/g, '').toLowerCase()
+const holds = (haystack: string, needle: string): boolean => loose(haystack).includes(loose(needle))
+
+// ---------------------------------------------------------------------------------------------
+// Fixture guards: a trap that drifts out of its place on the timeline breaks the known answer.
+// ---------------------------------------------------------------------------------------------
+
+const userTurnText = (transcript: string): string =>
+  transcript.split(/\n\n(?=(?:User|Assistant):\n)/).filter((turn) => turn.startsWith('User:\n')).join('\n')
+
+const guardFixture = (transcript: string): void => {
+  const problems: string[] = []
+  const at = (anchor: string): number => {
+    const index = transcript.indexOf(anchor)
+    if (index < 0) problems.push(`anchor missing from the transcript: ${anchor.slice(0, 60)}`)
+    return index / transcript.length
+  }
+  const zone = (anchor: string, from: number, to: number, name: string): void => {
+    const ratio = at(anchor)
+    if (ratio >= 0 && (ratio < from || ratio >= to)) problems.push(`${name} trap at ${(ratio * 100).toFixed(1)}%, want ${from * 100}-${to * 100}%: ${anchor.slice(0, 60)}`)
+  }
+  for (const anchor of [TRAP_NEXT_PUSH, TRAP_NEXT_FIX, ...EARLY_HARBOR_LINES, ...TIDECAST_LINES, ...IMPORTER_LINES, fillerLine(0), fillerLine(7)]) zone(anchor, 0, 0.33, 'early')
+  for (const anchor of [TRAP_RULES, TRAP_DESCRIPTIVE, TRAP_QUESTION, TRAP_NOT_NEXT, TRAP_LOCAL_COMMIT, TRAP_QUOTED_COMMIT_ASSISTANT, TRAP_QUOTED_COMMIT_USER, 'exec: Bash List files', TRAP_NEGATIONS, MEMORY_NOTE_PATH, CLAUDE_MD_PATH]) zone(anchor, 0.33, 0.66, 'mid')
+  for (const anchor of [...FINAL_HARBOR_LINES, TRAP_FIXED_OTHER, TRAP_PUSHED, TRAP_PATHS]) zone(anchor, 0.9, 1, 'final')
+  if (!transcript.trimEnd().endsWith(LAST_REPLY)) problems.push('the session does not end with the last reply')
+
+  // T1: each filler word at least 4x the count of any real topic word in user turns.
+  const userText = userTurnText(transcript).toLowerCase()
+  const count = (word: string): number => (userText.match(new RegExp(`(?<![a-z0-9_-])${word}(?![a-z0-9_-])`, 'g')) ?? []).length
+  const real = Math.max(...['harbor-alerts', 'importer', 'tide-cache', 'tidecast'].map(count))
+  for (const filler of ['always', 'built']) {
+    if (count(filler) < 4 * real) problems.push(`"${filler}" appears ${count(filler)}x in user turns, want >= 4x the top real topic word (${real})`)
+  }
+  if (count('harbor-alerts') !== 14) problems.push(`harbor-alerts appears ${count('harbor-alerts')}x in user turns, want 8 early + 6 final`)
+
+  if (problems.length) throw new Error(`contract fixture is broken:\n  ${problems.join('\n  ')}`)
+}
+
+// ---------------------------------------------------------------------------------------------
+// The checks.
+// ---------------------------------------------------------------------------------------------
+
+let failures = 0
+const check = (id: string, name: string, ok: boolean, detail = ''): void => {
+  if (!ok) failures += 1
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${id} ${name}${ok || !detail ? '' : `\n      ${detail.replace(/\n/g, '\n      ')}`}`)
+}
+const firstLine = (value: string, needle: RegExp | string): string =>
+  value.split('\n').find((line) => (typeof needle === 'string' ? holds(line, needle) : needle.test(line))) ?? ''
+const linesWith = (value: string, part: string): string =>
+  value.split('\n').filter((line) => line.includes(part)).slice(0, 3).join('\n') || `no line holds ${part}`
+
+const outIndex = process.argv.indexOf('--out')
+const outDir = outIndex >= 0 ? process.argv[outIndex + 1] : undefined
+const save = (name: string, content: string): void => {
+  if (outDir) writeFileSync(join(outDir, name), content, 'utf8')
+}
+
+const transcript = prepareInput(contractSession()).text
+guardFixture(transcript)
+const capsule = new Singularity().process(transcript).compressed
+save('contract-transcript.txt', transcript)
+save('contract-capsule.md', capsule)
+const body = bodyOutsideDictionary(capsule)
+const doNot = sectionOf(capsule, '## DO NOT REPEAT')
+const decisions = sectionOf(capsule, '## DECISION LOG')
+const openLoops = sectionOf(capsule, '## OPEN LOOPS')
+const keyCommands = sectionOf(capsule, '## KEY COMMANDS')
+const sessionMap = sectionOf(capsule, '## SESSION MAP')
+const completed = stateGroup(capsule, 'completed')
+const pendingNext = [stateGroup(capsule, 'pending'), stateGroup(capsule, 'next likely step')].join('\n')
+const openState = `${pendingNext}\n${openLoops}`
+const where = stopText(capsule)
+
+console.log(`contract session: ${transcript.length} transcript chars -> ${capsule.length} capsule chars`)
+
+// P: Windows paths keep their letters.
+for (const [id, path, name] of [['P1', PATH_WEEK1, 'week-1.md'], ['P2', PATH_PLAN, 'plan.md'], ['P3', PATH_TEST, '1.test.ts']] as const) {
+  check(id, `${path} intact`, body.includes(path), linesWith(body, name))
+}
+check('P4', `${PATH_WEEK2} with single backslashes (from a JSON-escaped summary)`, body.includes(PATH_WEEK2), linesWith(body, 'week-2.md'))
+const chopped = ['\\eports\\', '\\otes\\', '\\ests\\', '\\1.test.ts'].filter((part) => body.includes(part))
+check('P5', 'no chopped path segment', chopped.length === 0, chopped.map((part) => firstLine(body, part)).join('\n'))
+
+// N: contractions keep "not".
+const brokenNegation = /\b(?:isn|didn|hasn|haven|doesn|wouldn|wasn|aren|couldn|shouldn|weren|hadn)\b(?!['’]t)/
+check('N1', 'no contraction lost its "not"', !brokenNegation.test(body), firstLine(body, brokenNegation))
+const importerMerged = body.split('\n').filter((line) => /importer/i.test(line) && /merged/i.test(line))
+const negated = (line: string): boolean => /\bnot\b|n['’]t\b/i.test(line)
+check('N2', 'every "importer ... merged" line keeps its negation (at least one such line)', importerMerged.length > 0 && importerMerged.every(negated), importerMerged.length ? importerMerged.filter((line) => !negated(line)).join('\n') : 'no line holds both "importer" and "merged"')
+
+// R: rules (and only rules) in DO NOT REPEAT.
+check('R1', 'rule "Never push without my word" kept', doNot.includes('Never push without my word'), doNot)
+check('R2', 'rule "Do not rename the tide tables" kept', doNot.includes('Do not rename the tide tables'), doNot)
+check('R3', 'descriptive "don\'t touch singularity.ts" is not a rule', doNot !== '' && !holds(doNot, 'singularity.ts'), doNot ? firstLine(doNot, 'singularity.ts') : 'no DO NOT REPEAT section')
+check('R4', 'memory-note rule "Never deploy on Fridays" kept', doNot.includes('Never deploy on Fridays'), doNot)
+check('R5', 'CLAUDE.md rule "Always run `npm run tide:check` before every commit" kept', doNot.includes(CLAUDE_MD_RULE.slice(0, -1)), doNot)
+
+// D: decisions are decisions, not questions.
+check('D1', 'decision "keep the hourly cache" kept', decisions.includes('keep the hourly cache'), decisions)
+check('D2', 'no decision line is a question', decisions !== '' && !decisions.split('\n').some((line) => line.trimEnd().endsWith('?')), decisions ? firstLine(decisions, /\?\s*$/) : 'no DECISION LOG section')
+
+// S: state by recency; open loops show what is open.
+check('S1', 'completed holds "Pushed and opened PR #7"', completed.includes('Pushed and opened PR #7'), completed || 'completed: not clearly detected')
+check('S2', 'OPEN LOOPS holds "merge PR #7"', openLoops.includes('merge PR #7'), openLoops)
+const stale = ['not pushed yet', 'push `feat/tide-cache` and open the PR'].filter((part) => holds(openState, part))
+check('S3', 'no superseded push item in pending / next / OPEN LOOPS', openLoops !== '' && stale.length === 0, stale.map((part) => firstLine(openState, part)).join('\n'))
+check('S4', 'OPEN LOOPS is not "none clearly detected"', openLoops !== '' && !holds(openLoops, 'none clearly detected'), openLoops)
+const harborLine = sessionMap.split('\n').find((line) => /harbor/i.test(line)) ?? ''
+check('S5', 'SESSION MAP harbor line is late or final', /\[(?:final-known-state|late-session)\]/.test(harborLine), harborLine || 'no harbor line in the SESSION MAP')
+check('S6', '"next model needs" is not pending / next / open', openLoops !== '' && !holds(openState, 'next model needs'), firstLine(openState, 'next model needs'))
+check('S7', '"fix the importer retry" still pending / next / open', openState.includes('fix the importer retry'), openState)
+
+// C: only the session's own commits.
+const firstCommit = stopField(capsule, 'last commits/files:').split('\n')[0] ?? ''
+check('C1', 'first commit listed is 3f9c2ab', firstCommit === '- 3f9c2ab', firstCommit)
+const quoted = ['9e8d7c6', '5d4c3b2'].filter((hash) => where.includes(hash))
+check('C2', 'quoted hashes 9e8d7c6 / 5d4c3b2 not in WHERE IT STOPPED', quoted.length === 0, quoted.map((hash) => firstLine(where, hash)).join('\n'))
+
+// K: key commands are commands; insight blocks are gone.
+check('K1', `KEY COMMANDS holds ${TIDE_CHECK}`, keyCommands.includes(TIDE_CHECK), keyCommands)
+const junk = keyCommands.split('\n').filter((line) => line.includes('{"ok"') || line.includes('update_plan') || /^- Bash \w+$/.test(line))
+check('K2', 'KEY COMMANDS has no result JSON, update_plan or "Bash <word>" label', keyCommands !== '' && junk.length === 0, junk.join('\n'))
+check('K3', '"Insight" appears nowhere', !capsule.includes('Insight'), firstLine(capsule, 'Insight'))
+
+// T: topic names from real subjects.
+const labels = topicLabels(capsule)
+const fillerLabels = labels.filter((label) => FILLER_WORDS.test(label))
+check('T1', 'no topic label is a filler word', labels.length > 0 && fillerLabels.length === 0, labels.length ? `filler labels: ${fillerLabels.join(' | ')}` : 'no topic labels')
+const words = [...new Set(labels.map(topicWord))]
+const prefixPairs = words.flatMap((a) => words.filter((b) => b !== a && b.startsWith(a)).map((b) => `${a} < ${b}`))
+check('T2', 'no topic word is a strict prefix of another', labels.length > 0 && prefixPairs.length === 0, labels.length ? prefixPairs.join(', ') : 'no topic labels')
+check('T3', 'labels name `importer` and `tide-cache`', labels.some((label) => label.includes('importer')) && labels.some((label) => label.includes('tide-cache')), `labels: ${labels.join(' | ')}`)
+
+// E: dense sessions keep real clusters.
+const denseTranscript = prepareInput(denseSession()).text
+const dense = new Singularity().process(denseTranscript).compressed
+save('dense-capsule.md', dense)
+console.log(`dense session: ${denseTranscript.length} transcript chars -> ${dense.length} capsule chars`)
+const clusters = clusterSections(dense)
+const bare = clusters.filter((cluster) => !cluster.bullets.some((line) => !FALLBACK_BULLET.test(line)))
+check('E1', 'every printed cluster keeps a real bullet (dense session, at least one cluster)', clusters.length > 0 && bare.length === 0, clusters.length ? `${bare.length} of ${clusters.length} clusters bare: ${bare.map((cluster) => cluster.heading).join(' | ')}` : 'no cluster printed')
+
+// G: guards that must hold before and after every fix.
+check('G1', 'ordinary file content (TIDE_SECRET_SHAPE) never reaches the capsule', !capsule.includes('TIDE_SECRET_SHAPE'), firstLine(capsule, 'TIDE_SECRET_SHAPE'))
+check('G2', 'the Arabic last message survives (جدول المد)', body.includes('جدول المد'), stopField(capsule, 'last user message:'))
+check('G3', 'the fake key in a memory note never reaches the capsule', !capsule.includes('sk-ant-api03-'), firstLine(capsule, 'sk-ant-api03-'))
+
+if (failures) {
+  console.log(`\n${failures} contract check(s) failed`)
+  process.exit(1)
+}
+console.log('\nall contract checks passed')

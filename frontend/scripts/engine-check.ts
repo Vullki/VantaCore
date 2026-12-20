@@ -144,7 +144,7 @@ check('printing: stub skips a bare fence line', /^\[CMD-03 repeated 4x\]: npm ru
 check('kept is not a decision', classifyForTest('The WAVs are kept here and left out of git.') === null)
 check('scope alone is not a decision', classifyForTest('With no flag, the command saves to local scope.') === null)
 check('decision phrasing', classifyForTest('Decision: we keep ReportLab.') === 'decisions')
-check('his call', classifyForTest('His call: not now on connecting X and TikTok.') === 'decisions')
+check('his call', classifyForTest('His call: not now on connecting the harbor feed.') === 'decisions')
 check('never is a rule', classifyForTest('Never start building before the music is in.') === 'doNot')
 check('tool lines ignored', classifyForTest('exec: Bash git status') === null)
 

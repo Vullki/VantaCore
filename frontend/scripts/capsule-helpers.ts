@@ -126,6 +126,19 @@ export const nonCodeDictionaryChars = (capsule: string): number => {
   return total
 }
 
+/**
+ * One capsule section: the lines from the first line that starts with `heading` up to the next line
+ * that starts with "## " (a line inside a ``` fence neither opens nor ends it), or '' when the heading is missing.
+ */
+export const sectionOf = (capsule: string, heading: string): string => {
+  const lines = capsule.split(/\r?\n/)
+  const fenced = insideFence(lines)
+  const start = lines.findIndex((line, index) => !fenced[index] && line.startsWith(heading))
+  if (start < 0) return ''
+  const next = lines.findIndex((line, index) => index > start && !fenced[index] && line.startsWith('## '))
+  return lines.slice(start, next < 0 ? lines.length : next).join('\n')
+}
+
 /** The bullet lines of the "## SESSION MAP" section ('' when the capsule has none). */
 export const sessionMapOf = (capsule: string): string => {
   const section = capsule.split('## SESSION MAP')[1]?.split(/\n## /)[0] ?? ''
