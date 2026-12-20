@@ -3293,7 +3293,7 @@ export class Singularity {
     }
     if (narrativeLength() <= budget) return lines.join('\n')
 
-    // Trim each cluster down toward its floor of real bullets, the lowest-scored line first (detail and list lines alike).
+    // Trim each cluster down toward its floor of real bullets: detail and command lines first, lowest score first.
     let guard = 0
     while (narrativeLength() > budget && guard < 5000) {
       const index = this.lowestBudgetLine(lines, clusterStart, fenced)
@@ -3338,14 +3338,17 @@ export class Singularity {
 
   /**
    * The next cluster line to cut: a fallback line any time, a real bullet only while its cluster is above its floor.
-   * Detail and list lines compete in one pool, lowest score first (ruling R37); a tie takes a detail line before a list
-   * line, then print order.
+   * Detail lines and `important commands/files:` lines compete in one pool, lowest score first (rulings R37, R39, R40); a
+   * tie cuts the older marker first (recency is the goal), then a detail line before a command line, then print order.
+   * `key actions:`, `decisions:` and `open loops:` bullets are the cluster's structured state: they are cut only once that
+   * pool is empty, lowest score first, then print order.
    */
   private lowestBudgetLine(lines: string[], clusterStart: number, fenced: boolean[]): number {
-    const pool: Array<{ index: number; score: number; list: number }> = []
+    const story: Array<{ index: number; score: number; rank: number; command: number }> = []
+    const state: Array<{ index: number; score: number }> = []
     for (const span of this.clusterSpans(lines, fenced, clusterStart)) {
       const aboveFloor = span.real > CLUSTER_BULLET_FLOOR
-      let section: 'detail' | 'list' | 'other' = 'other'
+      let section: 'detail' | 'command' | 'state' | 'other' = 'other'
       for (let index = span.start + 1; index < span.end; index += 1) {
         if (fenced[index]) continue
         const line = lines[index]
@@ -3353,8 +3356,12 @@ export class Singularity {
           section = 'detail'
           continue
         }
-        if (line === 'key actions:' || line === 'decisions:' || line === 'open loops:' || line === 'important commands/files:') {
-          section = 'list'
+        if (line === 'important commands/files:') {
+          section = 'command'
+          continue
+        }
+        if (line === 'key actions:' || line === 'decisions:' || line === 'open loops:') {
+          section = 'state'
           continue
         }
         if (line.startsWith('summary:')) {
@@ -3362,12 +3369,19 @@ export class Singularity {
           continue
         }
         if (section === 'other' || !line.startsWith('- ') || (!aboveFloor && !CLUSTER_FALLBACK_LINE.test(line))) continue
-        pool.push({ index, score: this.signalScore(line) + this.markerRankFromLine(line), list: section === 'list' ? 1 : 0 })
+        const rank = this.markerRankFromLine(line)
+        const score = this.signalScore(line) + rank
+        if (section === 'state') state.push({ index, score })
+        else story.push({ index, score, rank, command: section === 'command' ? 1 : 0 })
       }
     }
-    if (!pool.length) return -1
-    pool.sort((a, b) => a.score - b.score || a.list - b.list || a.index - b.index)
-    return pool[0].index
+    if (story.length) {
+      story.sort((a, b) => a.score - b.score || a.rank - b.rank || a.command - b.command || a.index - b.index)
+      return story[0].index
+    }
+    if (!state.length) return -1
+    state.sort((a, b) => a.score - b.score || a.index - b.index)
+    return state[0].index
   }
 }
 

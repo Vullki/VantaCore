@@ -315,6 +315,8 @@ const r35LabelStory = bodyOutsideDictionary(new Singularity().process(statusSess
 const r35LabelMissing = ['21:40', '340 readers'].filter((fact) => !r35LabelStory.includes(fact))
 check('R35 trap: a list of **Label:** bullets under a ":" lead-in reaches the story (21:40, 340 readers)', r35LabelMissing.length === 0, `missing: ${r35LabelMissing.join(', ')}`)
 // Ruling R37: one more topic cluster, so the status line's cluster prints first and its ties go first.
+// They first passed (R37) because the cut stopped below the status line's score tier; under R39 the cut reaches that
+// tier, and they pass because a tie cuts the older marker first (R40): the status line is final-known-state.
 for (const noun of ['log', 'sheet']) {
   const capsule = new Singularity().process(statusSession(R35_REPLY, noun)).compressed
   const story = bodyOutsideDictionary(capsule)
@@ -790,6 +792,48 @@ check('R37: lowest score first across sections: 6 command lines, then the platfo
 const r37TieWant = capOf(r37Cluster(R37_COMMANDS.slice(0, 2), [R37_STATUS]))
 const r37TieOut = capNarrativeForTest(capOf(r37Cluster(R37_COMMANDS.slice(0, 2), [R37_STATUS, R37_LOW_DETAIL])), storyChars(r37TieWant) + 5)
 check('R37: on a tie (2 and 2) a detail line still goes before a list line printed above it', r37TieOut === r37TieWant, r37TieOut.split('\n').slice(capHead.length).join('\n'))
+
+// Ruling R39 (refines R37): only detail lines and `important commands/files:` lines share that pool; `key actions:`,
+// `decisions:` and `open loops:` bullets are cut only once it is empty. A late open loop (9+2) and a final key action
+// (9+3) outlast early detail lines that score higher (17+0), down to the floor of 2 real bullets.
+const R39_LOOP = '- [late-session] Pending for alpha: quay lengths in tidal/src/alpha/slots.ts need a second look once the port feed is back.'
+const R39_ACTION = '- [final-known-state] Renamed the quay lengths helper in tidal/src/alpha/conflicts.ts and updated 7 call sites (commit f579f88).'
+const R39_DETAILS = ['draft limits:slots', 'slot overlaps:conflicts', 'arrival windows:export'].map((pair) => {
+  const [bug, file] = pair.split(':')
+  return `- [early-session] Fixed alpha ${bug} bug tidal/src/alpha/${file}.ts. guard returns empty array. tests passed 25. decision: keep guard. next: replay alpha fixture.`
+})
+const r39Cluster = (details: string[], commands: string[] = []): string[] => [
+  '## [CLUSTER-01: tidal alpha]',
+  'summary: 5 signal segments across early-session -> final-known-state',
+  'key actions:',
+  R39_ACTION,
+  'decisions:',
+  'none isolated',
+  'open loops:',
+  R39_LOOP,
+  'important commands/files:',
+  ...(commands.length ? commands : ['none isolated']),
+  'compressed detail stream:',
+  ...details,
+  '',
+]
+const r39Want = capOf(r39Cluster([]))
+const r39Out = capNarrativeForTest(capOf(r39Cluster(R39_DETAILS)), storyChars(r39Want) + 5)
+check('R39: a late open loop and a final key action outlast early detail lines that score higher', r39Out.includes(R39_LOOP) && r39Out.includes(R39_ACTION) && !R39_DETAILS.some((line) => r39Out.includes(line)), capShape(r39Out))
+check('R39: the cut leaves exactly the open loop and the key action (detail stream emptied)', r39Out === r39Want, r39Out.split('\n').slice(capHead.length).join('\n'))
+const r39CmdIn = capOf(r39Cluster([R39_DETAILS[0]], R37_COMMANDS.slice(0, 3)))
+const r39CmdWant = r39CmdIn.split('\n').filter((line) => !R37_COMMANDS.includes(line)).join('\n')
+const r39CmdOut = capNarrativeForTest(r39CmdIn, storyChars(r39CmdWant) + 5)
+check('R39: score-2 command lines still go before a detail line, and neither touches the structured bullets', r39CmdOut === r39CmdWant, r39CmdOut.split('\n').slice(capHead.length).join('\n'))
+
+// Ruling R40: on a score tie inside the detail/command pool the older marker goes first (recency is the goal), before
+// print order. Both lines score 15: the final-known-state one (12+3) prints first, the early-session one (15+0) later.
+const R40_FINAL = '- [final-known-state] Fixed the alpha gauge offset in tidal/src/alpha/gauge.ts and the alpha tests passed.'
+const R40_EARLY = '- [early-session] Fixed the alpha gauge window in tidal/src/alpha/window.ts, the alpha tests passed, next: replay it.'
+const r40In = capOf(capCluster(1, 'alpha', steps('alpha', 2), [R40_FINAL, R40_EARLY]))
+const r40Want = r40In.split('\n').filter((line) => line !== R40_EARLY).join('\n')
+const r40Out = capNarrativeForTest(r40In, storyChars(r40Want) + 5)
+check('R40: on a tie (15 and 15) the early-session detail line goes before the final-known-state one printed above it', r40Out === r40Want, r40Out.split('\n').slice(capHead.length).join('\n'))
 
 // I1: only the capsule's own `## [CLUSTER-NN: ...]` headings are clusters. A Keep-a-Changelog heading kept verbatim in
 // the last user message is not a cluster: it is never dropped from WHERE IT STOPPED and never counts as a printed cluster.
