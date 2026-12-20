@@ -17,8 +17,8 @@
 - **Negations survive.** "isn't", "doesn't", "ISN'T" keep their "not"; "never push without approval" keeps its "without". A line like "the importer is not merged" no longer reads as merged.
 - **Decisions keep their meaning.** Past decisions ("we decided to keep the hourly cache") are kept, questions are never filed as decisions, and negated decisions are not read as positive ones.
 - **Standing rules and final status summaries are kept.** A rule or an "is your call" line is no longer dropped just because it names no file or command, and a closing status list ("What's in it: ...") survives long sessions.
-- **The newest state wins.** A later state outranks an older one: a push that was later followed by "PR opened" is completed, not still pending, and an all-clear is not an open item. A superseded item only closes the same item, not its neighbors.
-- **OPEN LOOPS show what is open**, with the real pending items, not "none clearly detected" or "the next model needs ...".
+- **The newest state wins.** A later state outranks an older one: a "not pushed yet" item closes once a later line says it was pushed, and an all-clear is not an open item. A superseded item only closes the same item, not its neighbors.
+- **OPEN LOOPS never reads "none" while items are open.** The last reply's closing question leads the section, and when every open item already shows under pending, it points there instead of saying "none clearly detected".
 - **The session map follows the session.** It marks late and final states by density across the session instead of by position alone.
 - **Commits list only what the session made.** Hashes the session pushed or committed come first; hashes it only quoted, or read from another repo's `git log`, are no longer listed as its work. Sessions with no tool activity (chat exports) work as before.
 - **Key commands are real commands.** The list holds actual commands, files and links, not result JSON, `update_plan` entries or "Bash <word>" labels.
@@ -33,7 +33,7 @@
 ### Measured
 - Private 1.6 million character benchmark: 96.28% compression, so the published 96.2% floor holds. All code blocks protected.
 - 25 real Claude Code sessions (200 K to 1 M characters after reading): 143 printed topic clusters, 0 empty, 0 crashes, slowest 303 ms. On the 19 sessions both versions read, 4.9.1 is faster on every one (slowest 616 ms to 198 ms on the same file). 4.9.0 left 6 empty clusters in 4 of those 19.
-- The long real session scored in 4.9.0: automatic score 20 of 43 (4.9.0: 21), one fact lower. Gained: the session's final status summary, two standing rules and a launch item. Lost: two lines that matched only through file names, one platform-stats line and one incidental mention.
+- The same long real session scored in the 4.9.0 entry: automatic score 20 of 43 (4.9.0: 21), one fact lower. Gained: the session's final status summary, two standing rules and a launch item. Lost: two lines that matched only through file names, one platform-stats line and one incidental mention.
 - A second real long session, scored against an answer key written before the test: 13 of 16 facts (4.9.0: 4).
 - `npm run contract:check`: 37 checks on one synthetic session with a trap per fixed item above, all passing.
 
