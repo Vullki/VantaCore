@@ -3293,7 +3293,7 @@ export class Singularity {
     }
     if (narrativeLength() <= budget) return lines.join('\n')
 
-    // Trim each cluster down toward its floor of real bullets, the lowest-scored line first.
+    // Trim each cluster down toward its floor of real bullets, the lowest-scored line first (detail and list lines alike).
     let guard = 0
     while (narrativeLength() > budget && guard < 5000) {
       const index = this.lowestBudgetLine(lines, clusterStart, fenced)
@@ -3336,10 +3336,13 @@ export class Singularity {
     return this.capNarrative(output, budget)
   }
 
-  /** The next cluster line to cut: a fallback line any time, a real bullet only while its cluster is above its floor. */
+  /**
+   * The next cluster line to cut: a fallback line any time, a real bullet only while its cluster is above its floor.
+   * Detail and list lines compete in one pool, lowest score first (ruling R37); a tie takes a detail line before a list
+   * line, then print order.
+   */
   private lowestBudgetLine(lines: string[], clusterStart: number, fenced: boolean[]): number {
-    const details: Array<{ index: number; score: number }> = []
-    const lists: Array<{ index: number; score: number }> = []
+    const pool: Array<{ index: number; score: number; list: number }> = []
     for (const span of this.clusterSpans(lines, fenced, clusterStart)) {
       const aboveFloor = span.real > CLUSTER_BULLET_FLOOR
       let section: 'detail' | 'list' | 'other' = 'other'
@@ -3358,15 +3361,12 @@ export class Singularity {
           section = 'other'
           continue
         }
-        if (!line.startsWith('- ') || (!aboveFloor && !CLUSTER_FALLBACK_LINE.test(line))) continue
-        const score = this.signalScore(line) + this.markerRankFromLine(line)
-        if (section === 'detail') details.push({ index, score })
-        else if (section === 'list') lists.push({ index, score })
+        if (section === 'other' || !line.startsWith('- ') || (!aboveFloor && !CLUSTER_FALLBACK_LINE.test(line))) continue
+        pool.push({ index, score: this.signalScore(line) + this.markerRankFromLine(line), list: section === 'list' ? 1 : 0 })
       }
     }
-    const pool = details.length ? details : lists
     if (!pool.length) return -1
-    pool.sort((a, b) => a.score - b.score || a.index - b.index)
+    pool.sort((a, b) => a.score - b.score || a.list - b.list || a.index - b.index)
     return pool[0].index
   }
 }

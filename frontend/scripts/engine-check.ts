@@ -245,11 +245,12 @@ const R35_PARTS = ['offset', 'window', 'threshold', 'cadence', 'margin', 'baseli
 const R35_MODULES = ['gauge', 'berth', 'ferry', 'crane', 'pilot', 'quay', 'swell', 'anchor', 'buoy', 'dock', 'current', 'harbor', 'atlas']
 const R35_TAILS = ['holds across the morning run', 'matches the port sheet again', 'reads clean on the north quay', 'lines up with the pilot board', 'stays inside the band all night', 'agrees with the harbor master', 'tracks the spring peak closely', 'clears the overnight replay']
 const r35Pick = (list: string[], seed: number): string => list[((seed * 2654435761) >>> 0) % list.length]
+const r35Subject = (seed: number, noun: string): string => r35Pick(R35_SUBJECTS, seed).replace('The anchor chain', noun ? `The anchor ${noun}` : 'The anchor chain')
 const r35Verb = (index: number, seed: number): string => (index % 3 === 2 ? 'passed' : r35Pick(['fixed', 'resolved', 'updated'], seed))
-const r35Filler = (i: number): string => [
-  `${r35Pick(R35_SUBJECTS, i)} ${r35Verb(i, i * 7)} the ${r35Pick(R35_NOUNS, i * 3)} ${r35Pick(R35_PARTS, i * 5)} in tidal/src/${r35Pick(R35_MODULES, i * 11)}/${r35Pick(R35_NOUNS, i * 13)}.ts,`,
+const r35Filler = (i: number, noun = ''): string => [
+  `${r35Subject(i, noun)} ${r35Verb(i, i * 7)} the ${r35Pick(R35_NOUNS, i * 3)} ${r35Pick(R35_PARTS, i * 5)} in tidal/src/${r35Pick(R35_MODULES, i * 11)}/${r35Pick(R35_NOUNS, i * 13)}.ts,`,
   `so the ${r35Pick(R35_PARTS, i * 17)} ${r35Pick(R35_TAILS, i * 19)}.`,
-  `${r35Pick(R35_SUBJECTS, i * 23)} ${r35Verb(i, i * 29)} the ${r35Pick(R35_NOUNS, i * 31)} ${r35Pick(R35_PARTS, i * 37)} beside tidal/src/${r35Pick(R35_MODULES, i * 41)}/${r35Pick(R35_PARTS, i * 43)}.ts`,
+  `${r35Subject(i * 23, noun)} ${r35Verb(i, i * 29)} the ${r35Pick(R35_NOUNS, i * 31)} ${r35Pick(R35_PARTS, i * 37)} beside tidal/src/${r35Pick(R35_MODULES, i * 41)}/${r35Pick(R35_PARTS, i * 43)}.ts`,
   `while the ${r35Pick(R35_NOUNS, i * 47)} ${r35Pick(R35_TAILS, i * 53)}.`,
 ].join(' ')
 const R35_REPLY = [
@@ -271,7 +272,8 @@ const R35_LABEL_REPLY = [
   '- **Needs:** one cover image from you for the quillmark card.',
 ].join('\n')
 const R35_NARRATION = 'Checking the importer next:'
-const statusSession = (finalReply: string): string => {
+/** `noun`: a word the per-turn question and narration repeat ("log", "sheet"), so it becomes one more topic cluster. */
+const statusSession = (finalReply: string, noun = ''): string => {
   const S = 'tidal-summary-r35'
   const rows: string[] = []
   const say = (value: string, tool?: { name: string; input: Record<string, unknown>; output: string }): void => {
@@ -283,9 +285,9 @@ const statusSession = (finalReply: string): string => {
   }
   const ask = (value: string): void => { rows.push(JSON.stringify({ type: 'user', sessionId: S, message: { role: 'user', content: value } })) }
   for (let index = 0; index < 100; index += 1) {
-    ask(`Post the quillmark card ${index} to the harbor queue and check the tidal station ${index}.`)
-    say(`Opening station ${index}:`, { name: 'Bash', input: { command: `cat tidal/data/station-${index}.csv` }, output: `station,level\n${index},${100 + index}` })
-    say(r35Filler(index))
+    ask(noun ? `Post the quillmark card ${index} to the harbor queue and read the tidal station ${index} ${noun}.` : `Post the quillmark card ${index} to the harbor queue and check the tidal station ${index}.`)
+    say(noun ? `Reading the station ${index} ${noun}:` : `Opening station ${index}:`, { name: 'Bash', input: { command: `cat tidal/data/station-${index}.csv` }, output: `station,level\n${index},${100 + index}` })
+    say(r35Filler(index, noun))
   }
   ask('Write the summary so a fresh session can pick this up.')
   say('Reading the journal first, so the summary and the journal tell the same story about tonight and nothing is said twice in two different ways:', { name: 'Read', input: { file_path: 'C:\\Users\\sam\\Projects\\tidal\\JOURNAL.md' }, output: '# Journal\n\n2026-01-01: the tidal Rill.' })
@@ -295,6 +297,7 @@ const statusSession = (finalReply: string): string => {
   say(finalReply)
   return claudeCodeJsonlToTranscript(`${rows.join('\n')}\n`).transcript
 }
+const capClusterHeadings = (capsule: string): string[] => capsule.split('\n').filter((line) => /^## \[CLUSTER-\d+: .+\]$/.test(line))
 const r35EvidenceText = (capsule: string): string => ['## CURRENT FINAL STATE', '## OPEN LOOPS', '## DO NOT REPEAT', '## DECISION LOG'].map((heading) => sectionOf(capsule, heading)).join('\n')
 const r35Transcript = statusSession(R35_REPLY)
 const r35Capsule = new Singularity().process(r35Transcript).compressed
@@ -311,6 +314,14 @@ check('R35: no evidence line is the bare lead-in or the narration', !/What's in 
 const r35LabelStory = bodyOutsideDictionary(new Singularity().process(statusSession(R35_LABEL_REPLY)).compressed)
 const r35LabelMissing = ['21:40', '340 readers'].filter((fact) => !r35LabelStory.includes(fact))
 check('R35 trap: a list of **Label:** bullets under a ":" lead-in reaches the story (21:40, 340 readers)', r35LabelMissing.length === 0, `missing: ${r35LabelMissing.join(', ')}`)
+// Ruling R37: one more topic cluster, so the status line's cluster prints first and its ties go first.
+for (const noun of ['log', 'sheet']) {
+  const capsule = new Singularity().process(statusSession(R35_REPLY, noun)).compressed
+  const story = bodyOutsideDictionary(capsule)
+  const missing = ['four terminals', '101 listeners', '18:30'].filter((fact) => !story.includes(fact))
+  check(`R37: with a "${noun}" cluster the fixture prints 3 clusters past a bare CLUSTER-01`, capClusterHeadings(capsule).length === 3 && capsule.includes(`: tidal ${noun}]`), capClusterHeadings(capsule).join(' | '))
+  check(`R37: with a "${noun}" cluster the final status list still reaches the story`, missing.length === 0, `missing: ${missing.join(', ')}`)
+}
 
 // Topic names come from real subjects, not filler words.
 const fillerMap = sessionMapOf(new Singularity().process(read('fixtures/engine/topics-filler.txt')).compressed).toLowerCase()
@@ -742,6 +753,43 @@ const bareUnder = capNarrativeForTest(capOf(capCluster(1, 'alpha', steps('alpha'
 check('E R33: under budget a bare cluster beside a real one is dropped, the real one untouched', bareUnder === capOf(capCluster(1, 'alpha', steps('alpha', 3))), capShape(bareUnder))
 const loneBare = capOf(capCluster(1, 'alpha', []))
 check('E R33: a lone bare CLUSTER-01 stays (under budget untouched, over budget still printed)', capNarrativeForTest(loneBare, 100_000) === loneBare && capShape(capNarrativeForTest(loneBare, 100)) === '## [CLUSTER-01: tidal alpha] real=0', capShape(capNarrativeForTest(loneBare, 100)))
+
+// Ruling R37: in the line cut, detail lines and list lines compete in one pool, lowest score first; a tie still takes
+// a detail line before a list line, then print order. Raw multi-command shell lines under "important commands/files"
+// score 2 (a path); the final status line scores 7+3, the platforms line 2+3.
+const R37_COMMANDS = [
+  '- cd "C:/Users/sam/Projects/tidal" && ls posts | grep wavlet-01',
+  '- cd "C:/Users/sam/Projects/tidal/posts" && ls | grep -i rill && wc -l rill-03.md',
+  '- cd "C:/Users/sam/Projects/tidal" && ls posts/wavlet | grep draft',
+  '- cd "C:/Users/sam/Projects/tidal/posts/wavlet" && ls | grep -c mp4',
+  '- cd "C:/Users/sam/Projects/tidal" && ls posts | grep -v archive | head -5',
+  '- cd "C:/Users/sam/Projects/tidal/posts" && ls wavlet | grep 2026-01',
+]
+const R37_STATUS = '- [final-known-state] it: stand: quillmark four terminals tonight. post wavlet video waits track. ferrovane next tomorrow 18:30. numbers: pierglass 101 listeners tidal rill 68 views.'
+const R37_PLATFORMS = '- [final-known-state] wavlet terminals: pierglass saltway foamrig buoybell accounts linked in tidal/notes/terminals.md'
+const R37_LOW_DETAIL = '- [early-session] wavlet draft notes kept in tidal/notes/drafts.md'
+const r37Cluster = (commands: string[], details: string[]): string[] => [
+  '## [CLUSTER-01: tidal wavlet]',
+  'summary: 9 signal segments across mid-session -> final-known-state',
+  'key actions:',
+  capBullet('wavlet', 1),
+  'decisions:',
+  'none isolated',
+  'open loops:',
+  'none isolated',
+  'important commands/files:',
+  ...commands,
+  'compressed detail stream:',
+  ...details,
+  '',
+]
+const r37Want = capOf(r37Cluster([], [R37_STATUS]))
+const r37Out = capNarrativeForTest(capOf(r37Cluster(R37_COMMANDS, [R37_PLATFORMS, R37_STATUS])), storyChars(r37Want) + 5)
+check('R37: the score-2 command lines go before the status line (7+3) and the platforms line (2+3)', r37Out.includes(R37_STATUS) && !R37_COMMANDS.some((line) => r37Out.includes(line)), capShape(r37Out))
+check('R37: lowest score first across sections: 6 command lines, then the platforms line, then nothing more', r37Out === r37Want, r37Out.split('\n').slice(capHead.length).join('\n'))
+const r37TieWant = capOf(r37Cluster(R37_COMMANDS.slice(0, 2), [R37_STATUS]))
+const r37TieOut = capNarrativeForTest(capOf(r37Cluster(R37_COMMANDS.slice(0, 2), [R37_STATUS, R37_LOW_DETAIL])), storyChars(r37TieWant) + 5)
+check('R37: on a tie (2 and 2) a detail line still goes before a list line printed above it', r37TieOut === r37TieWant, r37TieOut.split('\n').slice(capHead.length).join('\n'))
 
 // I1: only the capsule's own `## [CLUSTER-NN: ...]` headings are clusters. A Keep-a-Changelog heading kept verbatim in
 // the last user message is not a cluster: it is never dropped from WHERE IT STOPPED and never counts as a printed cluster.
