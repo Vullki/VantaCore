@@ -1,3 +1,4 @@
+import { COMMON_ENGLISH_WORDS } from './commonWords.ts'
 import type { CompressionResult } from './types'
 
 const TOKEN_ESTIMATION_METHOD = 'approximate: ceil(characters / 4)'
@@ -921,7 +922,13 @@ export class Singularity {
     let hit: RegExpExecArray | null
     while ((hit = capital.exec(cleaned))) subjectHits.set(hit[1].toLowerCase(), (subjectHits.get(hit[1].toLowerCase()) ?? 0) + 1)
     const pathStems = new Set<string>()
-    for (const stem of cleaned.matchAll(/(?:^|[\s/\\"'`(])([A-Za-z][A-Za-z0-9_-]{2,})\.[A-Za-z0-9]{1,5}(?=[\s"'`),:;]|$)/gm)) pathStems.add(stem[1].toLowerCase())
+    for (const stem of cleaned.matchAll(/(?:^|[\s/\\"'`(])([A-Za-z][A-Za-z0-9_-]{2,})\.[A-Za-z0-9]{1,5}(?=[\s"'`),:;.]|$)/gm)) pathStems.add(stem[1].toLowerCase())
+    // Backticked names: a lone identifier in backticks, twice or more, is a subject the user pointed at.
+    const tickHits = new Map<string, number>()
+    for (const tick of cleaned.matchAll(/`([A-Za-z][A-Za-z0-9_-]{2,})`/g)) tickHits.set(tick[1].toLowerCase(), (tickHits.get(tick[1].toLowerCase()) ?? 0) + 1)
+    // Invented names: a term repeated 3+ times that is not a common English word (voice-dictated names arrive lowercase).
+    const hasEvidence = (word: string) =>
+      (subjectHits.get(word) ?? 0) >= 2 || (tickHits.get(word) ?? 0) >= 2 || pathStems.has(word) || ((counts.get(word) ?? 0) >= 3 && !COMMON_ENGLISH_WORDS.has(word))
     const words = cleaned.toLowerCase().match(/[a-z][a-z0-9_-]{2,}/g) ?? []
     const minCount = text.length < 4000 ? 1 : 2
     for (const word of words) {
@@ -929,12 +936,17 @@ export class Singularity {
       if (TECH_LANG_NAMES.has(word)) continue
       counts.set(word, (counts.get(word) ?? 0) + 1)
     }
-    return [...counts.entries()]
-      .filter(([, count]) => count >= minCount)
-      .map(([word, count]) => [word, (subjectHits.get(word) ?? 0) >= 2 || pathStems.has(word) ? count * 3 : count] as const)
+    const ranked = [...counts.entries()].filter(([, count]) => count >= minCount)
+    // Subject evidence is required; plain frequency is the fallback only when no term has any (scripts without capitals).
+    const evidenced = ranked.filter(([word]) => hasEvidence(word))
+    const pool = evidenced.length ? evidenced : ranked
+    const chosen = pool
+      .map(([word, count]) => [word, hasEvidence(word) ? count * 3 : count] as const)
       .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length || a[0].localeCompare(b[0]))
       .slice(0, MAX_CLUSTERS)
       .map(([word]) => word)
+    // A chosen term that is a strict prefix of another chosen term is the same subject: keep the longer one.
+    return chosen.filter((word) => !chosen.some((other) => other !== word && other.startsWith(word)))
   }
 
   private detectTopicScores(segments: Segment[], topics: TopicDefinition[]): TopicScore[] {

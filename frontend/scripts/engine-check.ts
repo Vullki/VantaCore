@@ -238,6 +238,19 @@ const fillerMap = sessionMapOf(new Singularity().process(read('fixtures/engine/t
 check('topics: session map exists', fillerMap.length > 0, 'no SESSION MAP bullets')
 check('real subjects lead', ['quillmark', 'instagram', 'ferrovane'].every((t) => fillerMap.includes(t)), fillerMap)
 check('no filler topics', !/\b(right|happened|example|post|account|work)\b/.test(fillerMap), fillerMap)
+// Subject evidence: filler words that outnumber real subjects must not name topics; prefixes collapse.
+const evidenceText = [
+  ...Array.from({ length: 60 }, (_, i) => `User: it always built up again, really always built ${i}. Then Orchard Sync stalled, so check Orchard Sync and \`pearcache\` and \`pearcache\`.`),
+  ...Array.from({ length: 12 }, () => 'User: keep quillnote tidy and rerun quillnote with the quillnote notes.'),
+  'Assistant: ok, noted.',
+].join('\n')
+const evidenceMap = sessionMapOf(new Singularity().process(evidenceText).compressed).toLowerCase()
+check('topic evidence: filler words never name a topic', !/\b(always|built)\b/.test(evidenceMap), evidenceMap)
+check('topic evidence: capitalized, backticked and path subjects do', ['orchard', 'pearcache'].every((t) => evidenceMap.includes(t)), evidenceMap)
+check('topic evidence: a lowercase invented name repeated 3+ times beats more frequent filler', evidenceMap.includes('quillnote'), evidenceMap)
+const prefixText = Array.from({ length: 40 }, (_, i) => `User: open \`vanta\` and \`vanta\` then \`vantacore\` and \`vantacore\` in the repo, row ${i}, and run the vantacore pass again.`).join('\n') + '\nAssistant: ok.'
+const prefixMap = sessionMapOf(new Singularity().process(prefixText).compressed).toLowerCase()
+check('topic prefix: vanta is dropped next to vantacore', prefixMap.includes('vantacore') && !/\bvanta\b(?!core)/.test(prefixMap), prefixMap)
 const arabicOut = new Singularity().process(read('fixtures/engine/topics-arabic.txt')).compressed
 check('arabic: session map exists (not a pass-through)', arabicOut.includes('## SESSION MAP') && sessionMapOf(arabicOut).split('\n').filter(Boolean).length >= 1)
 
