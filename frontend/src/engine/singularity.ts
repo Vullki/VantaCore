@@ -18,6 +18,8 @@ const CHARS_PER_EXTRA_ITEM = 1500
 const NON_CODE_ENTRIES_MARKER = '\u0000non-code-entries\u0000'
 const NON_CODE_ENTRY_CHARS = 1200
 const STUB_CHARS = 160
+/** An evidence line prints at most this many characters; its question / narration ending is judged on the whole sentence. */
+const EVIDENCE_LINE_CHARS = 220
 
 /** Story room in characters (everything but the dictionary): grows with the square root of the input size. */
 export const narrativeBudget = (inputChars: number): number =>
@@ -242,8 +244,9 @@ const RULE_MARKER_WORDS = /\b(?:please|and|rule|do|not|don['’]?t|never|always|
 const CALL_TERMS = String.raw`is (?:your|his|her|their|my) call|stays (?:your|his|her|their) call`
 const CALL_PENDING_PATTERN = new RegExp(String.raw`\b(?:${CALL_TERMS})\b`, 'i')
 // Pending items that need no artifact: they say plainly what is still open, and they classify as pending even
-// without a PENDING_PATTERN word. Open by their own negation: "not done", "The branch is not yet merged.", "PR #7 isn't merged.".
-const OPEN_STATE_PATTERN = /\bnot done\b|\bnot (?:yet )?(?:merged|pushed|committed|deployed|published|released|tested)\b|n['’]t (?:yet )?(?:merged|pushed|committed|deployed|published|released|tested)\b/i
+// without a PENDING_PATTERN word. Open by their own negation: "not done", "The branch is not yet merged.", "PR #7 isn't merged.",
+// "It hasn't been merged yet.".
+const OPEN_STATE_PATTERN = /\bnot done\b|\bnot (?:yet )?(?:been )?(?:merged|pushed|committed|deployed|published|released|tested)\b|n['’]t (?:yet )?(?:been )?(?:merged|pushed|committed|deployed|published|released|tested)\b/i
 // Open words; each counts only when OPEN_NEGATED_BEFORE does not match the text before it ("no longer blocked",
 // "Nothing pending"). A bare "to do" counts only as a list marker (sentence start or after a colon), not "easy to do".
 const OPEN_WORD_PATTERN = new RegExp(
@@ -272,8 +275,8 @@ const PAST_FORMS = [...VERB_OF_PAST.keys()].join('|')
 // the label itself. Predicate and noun uses name no action: "PR #7 is still open", "the open PR", "Open: the merge of
 // PR #7 …", "the release notes".
 const ACTION_VERB_PATTERN = new RegExp(String.raw`(?:^\s*(?:[-*•]\s*)?(?:[^:]{1,30}:\s+)?|\b(?:to|will|must|not(?:\s+yet)?)\s+|['’]ll\s+)(?:(?:just|now|also|then|first|next|finally|please),?\s+)?(${[...ACTION_VERBS].join('|')})(?![\w:-])`, 'i')
-// "not pushed yet", "not yet merged", "isn't merged": the open action is the verb that is not done.
-const NOT_DONE_PATTERN = new RegExp(String.raw`(?:\bnot|n['’]t)\s+(?:yet\s+)?(${PAST_FORMS})(?![\w-])`, 'i')
+// "not pushed yet", "not yet merged", "isn't merged", "hasn't been merged": the open action is the verb that is not done.
+const NOT_DONE_PATTERN = new RegExp(String.raw`(?:\bnot|n['’]t)\s+(?:yet\s+)?(?:been\s+)?(${PAST_FORMS})(?![\w-])`, 'i')
 const PAST_VERB_PATTERN = new RegExp(String.raw`(?<![\w-])(${PAST_FORMS})(?![\w-])`, 'gi')
 // A past form right after the / a / an is an adjective ("the opened file", "a fixed limit"), not a finished action.
 const DETERMINER_BEFORE = /\b(?:the|a|an)\s+$/i
@@ -1358,7 +1361,10 @@ export class Singularity {
       const read: SegmentEvidence = { summaries: stripped.summaries, sentences: [], artifacts: [] }
       const source = stripped.prose
       if (source.trim().length >= 12) {
-        for (const sentence of this.evidenceSentences(source)) {
+        for (const whole of this.evidenceSentences(source)) {
+          // A question is judged by its real ending, however long; the bucket is read from the line as printed.
+          if (this.isNeverEvidence(whole)) continue
+          const sentence = this.cutEvidenceLine(whole, EVIDENCE_LINE_CHARS)
           const bucket = this.classifyEvidence(sentence)
           if (!bucket || !this.admitsEvidence(bucket, sentence)) continue
           read.sentences.push({ bucket, sentence })
@@ -1679,20 +1685,21 @@ export class Singularity {
     return words.join(' ').trim()
   }
 
-  private cleanEvidenceLine(text: string, maxLength = 220): string {
+  private cleanEvidenceLine(text: string, maxLength = EVIDENCE_LINE_CHARS): string {
     const kept = this.cleanPathText(this.stripNoise(this.turnProse(text))).split('\n').filter((line) => !line.includes('\\r\\n')).join('\n')
-    let cleaned = this.maskFencedBlocks(kept)
+    const cleaned = this.maskFencedBlocks(kept)
       .replace(/[-\s]*exported session \d+\s*-*/gi, ' ')
       .replace(/\{?"?(?:role|content|parts|text|metadata|source)"?\s*:\s*/gi, ' ')
       .replace(/(?:^|\s)(?:#{1,3}\s*)?(?:\*\*|__)?(?:human|assistant|user|system|model|prompt|response|question|answer)(?:\*\*|__)?\s*:/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim()
 
-    cleaned = cleaned.replace(/^[-*>#\s]+/, '')
-    if (cleaned.length > maxLength) {
-      cleaned = `${cleaned.slice(0, maxLength).replace(/\s+\S*$/, '')}...`
-    }
-    return cleaned
+    return this.cutEvidenceLine(cleaned.replace(/^[-*>#\s]+/, ''), maxLength)
+  }
+
+  /** Cuts a cleaned line at a word boundary before `maxLength` and marks the cut with "...". */
+  private cutEvidenceLine(cleaned: string, maxLength: number): string {
+    return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength).replace(/\s+\S*$/, '')}...` : cleaned
   }
 
   private extractArtifacts(text: string): string[] {
@@ -2537,21 +2544,19 @@ export class Singularity {
       .map(({ item }) => item)
   }
 
+  /** Whole sentences, uncut: readSegmentEvidence cuts each one to EVIDENCE_LINE_CHARS after the question test. */
   private evidenceSentences(text: string): string[] {
     const cleaned = this.cleanEvidenceLine(text, 8000)
     if (!cleaned) return []
     return cleaned
       .split(/(?<=[.!?؟])\s+/)
-      .map((sentence) => this.cleanEvidenceLine(sentence, 220))
+      .map((sentence) => this.cleanEvidenceLine(sentence, Number.POSITIVE_INFINITY))
       .filter((sentence) => sentence.length >= 12 && !/\bresult:\s*[[{]/i.test(sentence))
   }
 
   /** Public for classifyForTest only. */
   classifyEvidence(sentence: string): 'completed' | 'verified' | 'pending' | 'next' | 'doNot' | 'decisions' | null {
-    if (/^\s*exec:/i.test(sentence) || /^\s*\{/.test(sentence)) return null
-    // Questions, narration before a tool call ("Checking X next:") and insight blocks are never evidence.
-    // A question may close with quotes or brackets and a period ('… be posted?".'); the Arabic question mark counts too.
-    if (/(?:[?؟]["'’”)*_\]]*[.!]?|:["'’”)*_\]]*)\s*$/.test(sentence) || sentence.includes('★')) return null
+    if (this.isNeverEvidence(sentence)) return null
     if (IMPERATIVE_RULE_PATTERN.test(sentence)) return 'doNot'
     if (CALL_PENDING_PATTERN.test(sentence)) return 'pending'
     if (DECISION_PATTERN.test(sentence.replace(NON_DECISION_PATTERN, ' '))) return 'decisions'
@@ -2560,6 +2565,15 @@ export class Singularity {
     if (VERIFIED_PATTERN.test(sentence)) return 'verified'
     if (COMPLETED_PATTERN.test(sentence) || DONE_VERB_PATTERN.test(sentence)) return 'completed'
     return null
+  }
+
+  /**
+   * Tool lines, questions, narration before a tool call ("Checking X next:") and insight blocks are never evidence.
+   * A question may close with quotes or brackets and a period ('… be posted?".'); the Arabic question mark counts too.
+   */
+  private isNeverEvidence(sentence: string): boolean {
+    return /^\s*exec:/i.test(sentence) || /^\s*\{/.test(sentence)
+      || /(?:[?؟]["'’”)*_\]]*[.!]?|:["'’”)*_\]]*)\s*$/.test(sentence) || sentence.includes('★')
   }
 
   /** A plainly open item: an open state ("not yet merged"), or an open word with no negation just before it ("no longer blocked" is not). */

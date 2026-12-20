@@ -171,6 +171,10 @@ const expectBucket = (name: string, sentence: string, ok: (bucket: ReturnType<ty
 }
 expectBucket('"not yet merged" alone is pending', 'The branch is not yet merged.', (b) => b === 'pending')
 expectBucket('"isn\'t merged" alone is pending', 'PR #7 isn\'t merged.', (b) => b === 'pending')
+// Final review (Task 5 minor): a "been" between the negation and the verb keeps the item open.
+expectBucket('"hasn\'t been merged yet" alone is pending', 'It hasn\'t been merged yet.', (b) => b === 'pending')
+expectBucket('"has not been merged yet" alone is pending', 'It has not been merged yet.', (b) => b === 'pending')
+expectBucket('"hasn\'t yet been pushed" is pending, not completed', 'The importer hasn\'t yet been pushed.', (b) => b === 'pending')
 expectBucket('a quoted question then a period is never evidence', 'Sam asked "should it not be posted?".', (b) => b === null)
 expectBucket('a quoted question holding "should not" is not a rule', 'Sam asked "so it should not be posted?".', (b) => b === null)
 expectBucket('"Always you were …" is descriptive, not a rule', 'Always you were careful with the tide data.', (b) => b !== 'doNot')
@@ -233,6 +237,26 @@ check('admission: all-clear lines stay out of pending / OPEN LOOPS', ALL_CLEAR.e
 check('admission: "stays your call", "not yet merged" and a far-off "No" stay open with no artifact', TRUE_OPEN.every((item) => admissionOpen.includes(item)), `missing: ${TRUE_OPEN.filter((item) => !admissionOpen.includes(item)).join(' | ')}\n${admissionOpen}`)
 check('admission: completed work with a PR number is admitted', admissionCompleted.includes('Pushed and opened PR #12 for the cache.'), admissionCompleted)
 check('admission: completed work with no artifact stays out', !admissionCompleted.includes('Done with the review.'), admissionCompleted)
+
+// Final review (I2): a question is judged by its real ending, however long it is. Weakest place: each question holds a
+// classifier phrase well before the 220-char display cut ("keep going with" reads as a decision, "remaining" as
+// pending), and its "?" sits past the cut. Mid-session, so neither is the last reply's closing question.
+const LONG_QUESTIONS = [
+  'Do you want me to keep going with the reader changes tonight, so that the importer and the cache both land before the weekend, or should we not touch the reader at all until the harbor team has signed off on the new feed format and the tests?',
+  'Should I merge PR #7 now, or would you rather wait until the reviewer has finished going through the remaining changes in the reader and the engine, given that the final gate still shows the score at twenty of forty-three and that the merge was always meant to be your call?',
+]
+const longQuestionInput = (): string => {
+  const turns = Array.from({ length: 30 }, (_, index) => [`User:\nRead station ${index}.`, `Assistant:\nStation ${index} sits at ${100 + index} cm in tidal/data/station-${index}.csv, inside the band for that hour.`]).flat()
+  turns.splice(20, 0, 'User:\nWhat now?', `Assistant:\n${LONG_QUESTIONS[0]}`)
+  turns.splice(30, 0, 'User:\nAnd the reader?', `Assistant:\n${LONG_QUESTIONS[1]}`)
+  turns.push('User:\nThanks.', 'Assistant:\nNoted.')
+  return `${turns.join('\n\n')}\n`
+}
+const longQuestionCapsule = new Singularity().process(longQuestionInput()).compressed
+const longQuestionEvidence = ['## CURRENT FINAL STATE', '## OPEN LOOPS', '## DO NOT REPEAT', '## DECISION LOG'].map((heading) => sectionOf(longQuestionCapsule, heading)).join('\n')
+check('long question: fixture is compressed and both questions run past the 220-char cut', longQuestionCapsule.includes('## DECISION LOG') && LONG_QUESTIONS.every((question) => question.length > 240), LONG_QUESTIONS.map((question) => question.length).join(', '))
+const longQuestionLeaks = LONG_QUESTIONS.map((question) => question.slice(0, 40)).filter((start) => longQuestionEvidence.includes(start))
+check('long question: neither long question reaches an evidence section', longQuestionLeaks.length === 0, longQuestionEvidence)
 
 // Ruling R35 (Task 11a): a status list under a lead-in ending in ":" is the session's final summary; its facts reach
 // the story. Weakest place: a long Claude Code session (through the reader) far over its story budget, the list past
