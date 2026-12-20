@@ -2656,22 +2656,24 @@ export class Singularity {
   }
 
   /** Only the text a tool printed: result lines and what follows an `exec:` line, up to a blank line, a turn header or the next `exec:`. The reader prints each part on its own paragraph, so a blank line ends tool output. `subagent` is the part of it that Agent / Task calls printed. Returns null when the transcript has no tool activity. */
-  private toolOutputText(text: string): { all: string; subagent: string } | null {
+  private toolOutputText(text: string): { all: string; subagent: string; commands: string } | null {
     if (!/^exec:\s/m.test(text)) return null
     const all: string[] = []
     const subagent: string[] = []
+    const commands: string[] = []
     let inTool = false
     let agentCall = false
     for (const line of text.split('\n')) {
       const call = /^exec:\s+(\S+)/.exec(line)
-      if (call) { inTool = true; agentCall = /^(?:Agent|Task)$/.test(call[1]); continue }
+      if (call) { inTool = true; agentCall = /^(?:Agent|Task)$/.test(call[1]); commands.push(line); continue }
       if (!line.trim() || /^(?:User|Assistant):\s*$/.test(line)) { inTool = false; agentCall = false; continue }
       const result = /^\{"ok":/.test(line)
       if (!inTool && !result) continue
       all.push(line)
+      commands.push(line)
       if ((inTool && agentCall) || /^\{"ok":(?:true|false),"tool":"(?:Agent|Task)"/.test(line)) subagent.push(line)
     }
-    return { all: all.join('\n'), subagent: subagent.join('\n') }
+    return { all: all.join('\n'), subagent: subagent.join('\n'), commands: commands.join('\n') }
   }
 
   private commitReport(text: string): string[] {
@@ -2684,22 +2686,29 @@ export class Singularity {
     const toolOnly = this.toolOutputText(text)
     const hashSource = toolOnly === null ? source : clean(toolOnly.all)
     const proseSource = toolOnly === null ? source : clean(toolOnly.subagent)
+    const dropSource = toolOnly === null ? source : clean(toolOnly.commands)
     const dropped = new Set<string>()
     let match: RegExpExecArray | null
     const resetPattern = /(?:^|\n)[^\n]{0,24}?git\s+reset\s+--hard\s+HEAD~(\d+)|"command"\s*:\s*"git\s+reset\s+--hard\s+HEAD~(\d+)/gi
-    while ((match = resetPattern.exec(source))) {
+    while ((match = resetPattern.exec(dropSource))) {
       const count = Number(match[1] || match[2])
-      const prior = this.commitsBeforeReset(source.slice(0, match.index))
+      const prior = this.commitsBeforeReset(dropSource.slice(0, match.index))
       for (const hash of prior.slice(0, count)) dropped.add(hash)
     }
     const revertPattern = /git\s+revert\b[^\n]{0,80}?\b([0-9a-f]{7,40})\b/gi
-    while ((match = revertPattern.exec(source))) {
+    while ((match = revertPattern.exec(dropSource))) {
       if (this.isCommitHash(match[1])) dropped.add(match[1].toLowerCase())
     }
 
-    const created = this.createdHashes(hashSource)
-    const heads = this.headMarkedHashes(hashSource)
-    const logHead = this.latestLogHead(hashSource)
+    // A push result `abc1234..def5678` names the pushed head (the right side). The range is then blanked so the left side is never read as a log line.
+    const pushed: string[] = []
+    const logSource = hashSource.replace(/\b([0-9a-f]{7,40})\.\.\.?([0-9a-f]{7,40})\b/gi, (_range, _from: string, to: string) => {
+      if (this.isCommitHash(to)) pushed.unshift(to.toLowerCase())
+      return ' '
+    })
+    const created = this.createdHashes(logSource)
+    const heads = this.headMarkedHashes(logSource)
+    const logHead = this.latestLogHead(logSource)
     const ordered: string[] = []
     const seen = new Set<string>()
     const push = (hash: string) => {
@@ -2708,6 +2717,7 @@ export class Singularity {
       ordered.push(hash)
     }
     for (const hash of created) push(hash)
+    for (const hash of pushed) push(hash)
     for (const hash of heads) push(hash)
     push(logHead)
     for (const hash of this.proseCommitHashes(proseSource)) push(hash)

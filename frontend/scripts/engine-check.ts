@@ -6,6 +6,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { claudeCodeJsonlToTranscript } from '../src/engine/readers/claudeCodeJsonl.ts'
 import { classifyForTest, highestMarkerForTest, narrativeBudget, NON_CODE_MARKER_FOR_TEST, printUsedEntriesForTest, Singularity } from '../src/engine/singularity.ts'
 import { bodyOutsideDictionary, clusterDetailLines, nonCodeDictionaryChars, printedNonCodeIds, sectionOf, sessionMapOf, stopField, storyChars } from './capsule-helpers.ts'
 
@@ -450,6 +451,7 @@ expectOpen('R21: a later "PR #7 is merged." closes', 'PR #7 isn\'t merged.', 'PR
 
 // Task 8: only commits this session produced (a hash counts only in tool output when the transcript has tool activity).
 const commitFiller = Array.from({ length: 24 }, (_, index) => `User:\nRead station ${index}.\n\nAssistant:\nStation ${index} sits at ${100 + index} cm in tidal/data/station-${index}.csv, inside the band for that hour.`).join('\n\n')
+const commitLinesOf = (transcript: string): string[] => stopField(new Singularity().process(`${commitFiller}\n\n${transcript}`).compressed, 'last commits/files:').split('\n').filter((line) => /^-\s*[0-9a-f]{7}\b/.test(line)).map((line) => line.slice(2))
 const commitsOf = (transcript: string): string => {
   const field = stopField(new Singularity().process(`${commitFiller}\n\n${transcript}`).compressed, 'last commits/files:')
   return field.split('\n').filter((line) => /^-\s*[0-9a-f]{7}\b/.test(line)).map((line) => line.slice(2, 9)).join(',')
@@ -499,7 +501,7 @@ check('R25: the escaped-backslash memory file prints whole and once (even when i
 check('R25: the memory index prints whole and once, with no "D/MEMORY.md"-style fragment', wholeCount('C:/Users/sam/.claude/projects/C--Users-sam-Desktop-Projects-tidal/memory/MEMORY.md') === 1 && !pathFiles.some((file) => /^[A-Za-z]\/MEMORY\.md$/.test(file)), pathFiles.join(' | '))
 check('R25: no printed path lost a separator', !pathFiles.some((file) => /samDesktop|sam\.claude|projectsC--|tidalmemory/.test(file)), pathFiles.join(' | '))
 const junkFiles = filesOf(toolTurns('exec: Bash cat `C:\\\\Users\\\\sam\\\\Desktop\\\\tidal\\\\notes\\\\plan.md` then C:/Users/sam/Desktop/tidal/src/feed.ts\\n\n{"ok":true,"tool":"Bash","summary":"ok"}'))
-check('R25: a path never keeps a closing backtick or an escaped newline', junkFiles.length > 0 && junkFiles.every((file) => !/[`]|\/n$|\\n$/.test(file)), junkFiles.join(' | '))
+check('R25: a path never keeps a closing backtick or an escaped newline, and both paths print whole', junkFiles.length === 2 && junkFiles.every((file) => !/[`]|\/n$|\\n$/.test(file)) && junkFiles.some((file) => samePath(file, 'C:/Users/sam/Desktop/tidal/notes/plan.md')) && junkFiles.some((file) => samePath(file, 'C:/Users/sam/Desktop/tidal/src/feed.ts')), junkFiles.join(' | '))
 
 // R24: the commit-ish prose source reads only subagent output (Agent / Task results), never a Bash script's printout.
 const scoreScript = toolTurns('exec: Bash python score.py\n{"ok":true,"tool":"Bash","summary":"Nothing was committed this session (last commit eeee555)."}')
@@ -510,6 +512,42 @@ for (const tool of ['Agent', 'Task']) {
 }
 const bashCommit = toolTurns('exec: Bash python score.py\n{"ok":true,"tool":"Bash","summary":"last commit eeee555"}', 'exec: Bash git commit -m "fix"\n{"ok":true,"tool":"Bash","summary":"[feat/x 1234abc] fix"}')
 check('R24: a Bash git commit output is still listed first', commitsOf(bashCommit).split(',')[0] === '1234abc' && !commitsOf(bashCommit).includes('eeee555'), commitsOf(bashCommit))
+
+// Task 8 fix round 1, built through the real reader (JSONL in -> transcript -> engine).
+type Step = { tool: string; input: Record<string, unknown>; output: string } | { say: string }
+const viaReader = (...steps: Step[]): string => {
+  const rows: string[] = [JSON.stringify({ type: 'user', sessionId: 'tidal-fix', message: { role: 'user', content: 'Please fix the tide feed retry in tidal/src/feed.ts.' } })]
+  steps.forEach((step, index) => {
+    if ('say' in step) { rows.push(JSON.stringify({ type: 'assistant', sessionId: 'tidal-fix', message: { role: 'assistant', model: 'claude-test', content: [{ type: 'text', text: step.say }] } })); return }
+    const id = `toolu_${index}`
+    rows.push(JSON.stringify({ type: 'assistant', sessionId: 'tidal-fix', message: { role: 'assistant', model: 'claude-test', content: [{ type: 'tool_use', id, name: step.tool, input: step.input }] } }))
+    rows.push(JSON.stringify({ type: 'user', sessionId: 'tidal-fix', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: step.output }] } }))
+  })
+  return claudeCodeJsonlToTranscript(rows.join('\n')).transcript
+}
+const bash = (command: string, output: string): Step => ({ tool: 'Bash', input: { command }, output })
+const pushOut = (range: string) => `To github.com:sam/tidal.git\n   ${range}  feat/x -> feat/x`
+const pushOnly = commitsOf(viaReader(bash('git push origin feat/x', pushOut('abc1234..def5678')), { say: 'Pushed def5678 to origin/feat/x.' }))
+check('I1: a push range lists its right side (through the reader)', pushOnly.split(',')[0] === 'def5678', pushOnly)
+check('I1: the left side of a push range is never listed', !pushOnly.includes('abc1234'), pushOnly)
+const pushAfterCommit = commitsOf(viaReader(bash('git commit -m fix', '[feat/x bbbb222] fix'), bash('git push', pushOut('bbbb222..def5678'))))
+check('I1: created first, then the push head', pushAfterCommit === 'bbbb222,def5678', pushAfterCommit)
+const longOut = `${'ok test line '.repeat(30)}\n[feat/x bbbb222] fix: retry\n 1 file changed`
+const pastCut = commitsOf(viaReader(bash('npm test && git commit -m fix', longOut)))
+check('R26: a [branch hash] line past the 200-char cut is listed', pastCut.split(',')[0] === 'bbbb222', pastCut)
+const agentReport = `${'Reviewed the diff carefully. '.repeat(14)}\nCommit: ffff666 fix(engine): retry the feed`
+const agentCut = commitsOf(viaReader({ tool: 'Agent', input: { prompt: 'review the diff' }, output: agentReport }))
+check('R26: an Agent report with its commit line past char 400 is listed', agentCut.includes('ffff666'), agentCut)
+const bashCommitWord = commitsOf(viaReader(bash('python score.py', `${'x'.repeat(260)}\nlast commit eeee555`)))
+check('R26: a Bash printout with a commit word past the cut is still not a commit', !bashCommitWord.includes('eeee555'), bashCommitWord)
+const resetLines = commitLinesOf(viaReader(bash('git commit -m one', '[feat/x bbbb222] one'), bash('git reset --hard HEAD~1', 'HEAD is now at 0000aaa base')))
+check('R27: a real `git reset --hard HEAD~1` command still drops the commit', resetLines.includes('bbbb222 (dropped)'), resetLines.join(' | '))
+const proseLines = commitLinesOf(viaReader(bash('git commit -m one', '[feat/x bbbb222] one'), { say: 'To undo: git reset --hard HEAD~1' }))
+check('R27: assistant prose "git reset --hard HEAD~1" does not drop the own commit', proseLines[0] === 'bbbb222' && !proseLines.some((line) => line.includes('dropped')), proseLines.join(' | '))
+const userRevertLines = commitLinesOf(viaReader(bash('git commit -m one', '[feat/x bbbb222] one')).replace('Please fix', 'Do not git revert 9abc123 again. Please fix'))
+check('R27: a user "git revert 9abc123" phrase prints no "(dropped)"', !userRevertLines.some((line) => line.includes('9abc123') || line.includes('dropped')), userRevertLines.join(' | '))
+const agentThenProse = commitsOf(toolTurns('exec: Agent review the diff\n{"ok":true,"tool":"Agent","summary":"Looks fine."}', 'I committed cccc333 earlier.'))
+check('R23: prose after an Agent part (blank line between) is not subagent output', !agentThenProse.includes('cccc333'), agentThenProse)
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`)

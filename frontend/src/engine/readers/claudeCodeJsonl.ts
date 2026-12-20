@@ -134,7 +134,27 @@ const memoryWrite = (name: string, input: unknown): { base: string; body: string
   return body ? { base: input.file_path.replace(/\\/g, '/').split('/').pop() ?? '', body } : undefined
 }
 
-const resultSummary = (block: Json): string => {
+const GIT_CREATED = /\[[A-Za-z][\w./-]*\s+[0-9a-f]{7,40}\]/
+const GIT_PUSH_RANGE = /\b[0-9a-f]{7,40}\.\.\.?[0-9a-f]{7,40}\b/
+const COMMIT_LINE = /\b(?:commit|commits|committed)\b[^\n]*\b[0-9a-f]{7,40}\b/i
+const GIT_LINES = 5
+const GIT_LINE_CHARS = 120
+
+// Git's own evidence survives the summary cut: created `[branch hash]` and push `a..b` lines of the full output; for subagent results also lines naming a commit.
+const gitEvidence = (full: string, summary: string, toolName: string): string => {
+  const subagent = /^(?:Agent|Task)$/.test(toolName)
+  const kept: string[] = []
+  for (const raw of full.split(/\r?\n/)) {
+    const line = squash(raw, GIT_LINE_CHARS - 2)
+    if (!line || !(GIT_CREATED.test(raw) || GIT_PUSH_RANGE.test(raw) || (subagent && COMMIT_LINE.test(raw)))) continue
+    if (summary.includes(line) || kept.includes(line)) continue
+    kept.push(line)
+    if (kept.length === GIT_LINES) break
+  }
+  return kept.length ? ` | ${kept.join(' | ')}` : ''
+}
+
+const resultSummary = (block: Json, toolName = 'tool'): string => {
   const parts: string[] = []
   let images = 0
   if (typeof block.content === 'string') parts.push(block.content)
@@ -145,7 +165,7 @@ const resultSummary = (block: Json): string => {
       else if (item.type === 'text' && typeof item.text === 'string') parts.push(item.text)
     }
   }
-  const text = squash(parts.join(' '), SUMMARY_CHARS)
+  const text = squash(parts.join(' '), SUMMARY_CHARS) + gitEvidence(parts.join('\n'), squash(parts.join(' '), SUMMARY_CHARS), toolName)
   return images ? `${screenshots(images)} ${text}`.trim() : text
 }
 
@@ -214,7 +234,7 @@ export const claudeCodeJsonlToTranscript = (text: string): { transcript: string;
       for (const block of results) {
         const id = typeof block.tool_use_id === 'string' ? block.tool_use_id : ''
         const call = openCalls.get(id)
-        const json = JSON.stringify({ ok: block.is_error !== true, tool: call?.toolName ?? 'tool', summary: resultSummary(block) })
+        const json = JSON.stringify({ ok: block.is_error !== true, tool: call?.toolName ?? 'tool', summary: resultSummary(block, call?.toolName) })
         if (call) { call.text += `\n${json}`; openCalls.delete(id) } else turn('assistant').push({ text: json })
       }
       continue
