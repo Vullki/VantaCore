@@ -174,14 +174,32 @@ const IMPERATIVE_RULE_PATTERN = /(?:^|:\s*)(?:[-*•]+\s*)?(?:please |and |rule:
 // The rule words themselves; a rule needs a body beyond them ("dont dont dont" is not a rule).
 const RULE_MARKER_WORDS = /\b(?:please|and|rule|do|not|don['’]?t|never|always|must|should|shall)\b/gi
 // Waiting on someone's word; checked before decisions, so "the merge is your call" is open, not decided.
-const CALL_PENDING_PATTERN = /\bis (?:your|his|her|their|my) call\b|\bstays (?:your|his|her|their) call\b/i
-// Pending items that need no artifact: they say plainly what is still open.
-// They classify as pending even without a PENDING_PATTERN word ("The branch is not yet merged.", "PR #7 isn't merged.").
-const OPEN_ITEM_PATTERN = /\b(?:pending|open loop|todo|to do|waiting (?:on|for)|blocked|blocker|not done|not (?:yet )?(?:merged|pushed|deployed|published|released|tested)|still (?:open|pending|waiting|needs|to)|is (?:your|his|her|their|my) call|needs? (?:your|his|her) (?:ok|go|word|decision|answer|review)|remaining)\b|n['’]t (?:yet )?(?:merged|pushed|deployed|published|released|tested)\b/i
+// One source for the classifier and the open-item check.
+const CALL_TERMS = String.raw`is (?:your|his|her|their|my) call|stays (?:your|his|her|their) call`
+const CALL_PENDING_PATTERN = new RegExp(String.raw`\b(?:${CALL_TERMS})\b`, 'i')
+// Pending items that need no artifact: they say plainly what is still open, and they classify as pending even
+// without a PENDING_PATTERN word. Open by their own negation: "not done", "The branch is not yet merged.", "PR #7 isn't merged.".
+const OPEN_STATE_PATTERN = /\bnot done\b|\bnot (?:yet )?(?:merged|pushed|deployed|published|released|tested)\b|n['’]t (?:yet )?(?:merged|pushed|deployed|published|released|tested)\b/i
+// Open words; each counts only when OPEN_NEGATED_BEFORE does not match the text before it ("no longer blocked",
+// "Nothing pending"). A bare "to do" counts only as a list marker (sentence start or after a colon), not "easy to do".
+const OPEN_WORD_PATTERN = new RegExp(
+  String.raw`\b(?:pending|open loop|todo|to-do|waiting (?:on|for)|blocked|blocker|still (?:open|pending|waiting|needs|to)|${CALL_TERMS}|needs? (?:your|his|her) (?:ok|go|word|decision|answer|review)|remaining)\b|(?:^|:\s*)to do\b`,
+  'gi',
+)
+const OPEN_NEGATED_BEFORE = /(?:\b(?:nothing|none|not|no|no longer|never|without)|n['’]t)(?:\s+[\w'’]+){0,4}\s*$/i
 const DECISION_PATTERN = /\b(decided|decision|chose|agreed|rejected|switched|will use|we(?:'ll| will)? keep|going with|(?:my|his|her|their|your) call)\b/i
-// Decision words that are negated ("not a decision", "haven't decided") or still to come ("I'll give you my decision",
-// "after I give you my decision"); removed before DECISION_PATTERN runs, so a real decision in the same sentence still counts.
-const NON_DECISION_PATTERN = /(?:\b(?:not|no|never|without)|n['’]t)\s+(?:[\w'’]+\s+){0,2}?(?:decided|decision|chose|agreed|rejected|switched|(?:my|his|her|their|your) call)\b|(?:\b(?:will|shall|going to|gonna|after|once|until|before|wait for|waiting (?:on|for))|['’]ll)\s+(?:[\w'’]+\s+){0,4}?decision\b/gi
+// Decision words that are negated ("not a decision", "haven't decided": only determiners or adverbs in between, so
+// "Without debate we decided" stays a decision) or still to come ("I'll give you my decision", "after I give you my
+// decision", "waiting on his decision": a give/make verb in the present, so "Once the decision was made" and "We'll stick
+// with the decision" stay decisions). Removed before DECISION_PATTERN runs, so a real decision in the same sentence still counts.
+const DECISION_GIVE_VERBS = 'give|make|send|share|tell|have|bring|post|announce|take|get|reach'
+const NON_DECISION_PATTERN = new RegExp(
+  String.raw`(?:\b(?:not|no|never|without)|n['’]t)\s+(?:(?:a|an|the|any|real|final|firm|clear|formal|yet|really|actually|ever|truly|been|made|my|your|his|her|their|our)\s+){0,2}(?:decided|decision|chose|agreed|rejected|switched|(?:my|his|her|their|your) call)\b`
+  + String.raw`|(?:\b(?:will|shall|going to|gonna)|['’]ll)\s+(?:${DECISION_GIVE_VERBS})\s+(?:[\w'’]+\s+){0,3}?decision\b`
+  + String.raw`|\b(?:after|once|until|before|when)\s+(?:I|we|you|he|she|they)\s+(?:${DECISION_GIVE_VERBS})\s+(?:[\w'’]+\s+){0,3}?decision\b`
+  + String.raw`|\bwait(?:ing)? (?:on|for)\s+(?:[\w'’]+\s+){0,2}?decision\b`,
+  'gi',
+)
 const SIGNAL_PATTERN = /\b(user wants|agent should|already fixed|verified|pending|next|blocked|passed|failed|commit|pushed|deployed|do not|todo|remaining|open loop)\b/i
 
 const COMMAND_PATTERN = /^(?:PS\s+[A-Z]:\\.*?>\s*)?(?:\$|>)?\s*(?:git|rg|npm|pnpm|yarn|node|npx|powershell|pwsh|curl|wrangler|vercel|python|py|tsc|vite|gh|cat|ls|dir|Get-ChildItem|Select-String|Start-Process|netstat|tasklist|taskkill|code)(?!\.)\b/i
@@ -2125,16 +2143,25 @@ export class Singularity {
     if (CALL_PENDING_PATTERN.test(sentence)) return 'pending'
     if (DECISION_PATTERN.test(sentence.replace(NON_DECISION_PATTERN, ' '))) return 'decisions'
     if (NEXT_PATTERN.test(sentence)) return 'next'
-    if (PENDING_PATTERN.test(sentence) || OPEN_ITEM_PATTERN.test(sentence)) return 'pending'
+    if (PENDING_PATTERN.test(sentence) || this.isOpenItem(sentence)) return 'pending'
     if (VERIFIED_PATTERN.test(sentence)) return 'verified'
     if (COMPLETED_PATTERN.test(sentence)) return 'completed'
     return null
   }
 
+  /** A plainly open item: an open state ("not yet merged"), or an open word with no negation just before it ("no longer blocked" is not). */
+  private isOpenItem(sentence: string): boolean {
+    if (OPEN_STATE_PATTERN.test(sentence)) return true
+    for (const match of sentence.matchAll(OPEN_WORD_PATTERN)) {
+      if (!OPEN_NEGATED_BEFORE.test(sentence.slice(0, match.index))) return true
+    }
+    return false
+  }
+
   /** Rules, decisions, next steps and plainly open items stand on their own; other pending items and done work need an artifact. */
   private admitsEvidence(bucket: NonNullable<ReturnType<Singularity['classifyEvidence']>>, sentence: string): boolean {
     if (bucket === 'completed' || bucket === 'verified') return this.hasWorkSignal(sentence)
-    if (bucket === 'pending' && !OPEN_ITEM_PATTERN.test(sentence)) return this.hasWorkSignal(sentence)
+    if (bucket === 'pending' && !this.isOpenItem(sentence)) return this.hasWorkSignal(sentence)
     if (bucket === 'doNot' && !/\p{L}{3,}/u.test(sentence.replace(RULE_MARKER_WORDS, ' '))) return false
     // With no artifact to vouch for it, an affectionate line ("Always together.") is never evidence.
     return !this.isEmotionalNoise(sentence)

@@ -179,6 +179,29 @@ expectBucket('"not a decision" is not a decision', 'It was my miss, not a decisi
 expectBucket('a future "my decision" is not a decision', 'I will give you my decision after the test.', (b) => b !== 'decisions')
 expectBucket('a negated clause leaves the real decision', 'Not everyone agreed, but we decided to ship the beta.', (b) => b === 'decisions')
 
+// Review fix round (I1-I3, ruling R14): all-clear lines are not open items, past decisions stay decisions, "stays your call" is open.
+expectBucket('bare "easy to do" is not an open item', 'That\'s easy to do once the key arrives.', (b) => b === null)
+expectBucket('"To do:" at sentence start is still an open item', 'To do: rotate the feed key.', (b) => b === 'pending')
+expectBucket('"stays your call" is pending', 'The merge stays your call.', (b) => b === 'pending')
+for (const sentence of [
+  'Once the decision was made to keep Redis, the gauge page got faster.',
+  'After the decision to keep Redis, nothing else changed.',
+  'Without debate we decided to keep Redis.',
+  'We did not hesitate and decided to ship the beta.',
+  'We\'ll stick with the decision to use Redis.',
+  'Once the decision was made to keep Redis, I updated cache.ts.',
+]) expectBucket(`past decision kept: ${sentence}`, sentence, (b) => b === 'decisions')
+expectBucket('a pending decision after "after I give" is not a decision', 'We ship after I give you my decision.', (b) => b !== 'decisions')
+const ALL_CLEAR = [
+  'The importer is no longer blocked.',
+  'Nothing is pending on my side.',
+  'Nothing is waiting on the harbor team anymore.',
+  'There\'s nothing left to do here.',
+  'Nothing pending.',
+  'That\'s easy to do once the key arrives.',
+]
+const TRUE_OPEN = ['The merge stays your call.', 'The branch is not yet merged.', 'No rush, the feed key is still pending.']
+
 // Admission by bucket, end to end: rules, decisions and open items need no artifact; completed work still does.
 const admissionInput = (): string => {
   const turns: string[] = []
@@ -186,6 +209,7 @@ const admissionInput = (): string => {
     turns.push(`User:\nRead station ${index}.`, `Assistant:\nStation ${index} sits at ${100 + index} cm in tidal/data/station-${index}.csv, inside the band for that hour.`)
     if (index === 8) turns.push('User:\nSave the Friday rule to memory.', 'Assistant:\nSaved to memory (deploys.md):\nNo Friday deploys.\nNever deploy on Fridays.')
     if (index === 12) turns.push('User:\nWe decided to keep the hourly cache. Where does the importer stand?', 'Assistant:\nThe importer is still not merged. Waiting on the harbor team for the feed key. Shipping the beta is your call. It still feels slow. Done with the review. Pushed and opened PR #12 for the cache.')
+    if (index === 16) turns.push('User:\nWhat is still open?', `Assistant:\n${[...ALL_CLEAR, ...TRUE_OPEN].join(' ')}`)
     if (index === 20) turns.push('User:\nAlways together.', 'User:\ndont dont dont dont dont dont dont dont', 'User:\nNever mind, the gauge reads fine now.')
   }
   return `${turns.join('\n\n')}\n`
@@ -204,6 +228,8 @@ check('admission: affection, a bare marker and "never mind" are not rules', !/Al
 check('admission: a decision with no artifact reaches the DECISION LOG', admissionDecisions.includes('We decided to keep the hourly cache.'), admissionDecisions)
 check('admission: open items with no artifact reach pending / OPEN LOOPS', ['The importer is still not merged.', 'Waiting on the harbor team for the feed key.', 'Shipping the beta is your call.'].every((item) => admissionOpen.includes(item)), admissionOpen)
 check('admission: a loose "still" with no artifact stays out of pending / OPEN LOOPS', !admissionOpen.includes('It still feels slow.'), admissionOpen)
+check('admission: all-clear lines stay out of pending / OPEN LOOPS', ALL_CLEAR.every((item) => !admissionOpen.includes(item)), ALL_CLEAR.filter((item) => admissionOpen.includes(item)).join('\n'))
+check('admission: "stays your call", "not yet merged" and a far-off "No" stay open with no artifact', TRUE_OPEN.every((item) => admissionOpen.includes(item)), `missing: ${TRUE_OPEN.filter((item) => !admissionOpen.includes(item)).join(' | ')}\n${admissionOpen}`)
 check('admission: completed work with a PR number is admitted', admissionCompleted.includes('Pushed and opened PR #12 for the cache.'), admissionCompleted)
 check('admission: completed work with no artifact stays out', !admissionCompleted.includes('Done with the review.'), admissionCompleted)
 
