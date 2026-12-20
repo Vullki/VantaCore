@@ -234,6 +234,84 @@ check('admission: "stays your call", "not yet merged" and a far-off "No" stay op
 check('admission: completed work with a PR number is admitted', admissionCompleted.includes('Pushed and opened PR #12 for the cache.'), admissionCompleted)
 check('admission: completed work with no artifact stays out', !admissionCompleted.includes('Done with the review.'), admissionCompleted)
 
+// Ruling R35 (Task 11a): a status list under a lead-in ending in ":" is the session's final summary; its facts reach
+// the story. Weakest place: a long Claude Code session (through the reader) far over its story budget, the list past
+// the stop reply's 500-char cut, so only its cluster detail line can carry it while the detail stream is trimmed
+// lowest score first. Filler replies score 5 (a done verb and a path) or 9 ("passed" and a path); the lists' own
+// signal words are a bare "next" (both), "waiting" (the main reply) and a bare "Needs" (the trap).
+const R35_SUBJECTS = ['The berth importer', 'The gauge reader', 'The tide atlas', 'The ferry parser', 'The crane monitor', 'The pilot roster', 'The harbor feed', 'The quay chart', 'The swell model', 'The anchor chain', 'The buoy sync', 'The dock ledger', 'The current map']
+const R35_NOUNS = ['spring', 'neap', 'surge', 'ebb', 'flood', 'slack', 'swell', 'squall', 'gale', 'mist', 'reef', 'shoal', 'lagoon', 'estuary', 'delta', 'fjord', 'cove']
+const R35_PARTS = ['offset', 'window', 'threshold', 'cadence', 'margin', 'baseline', 'envelope', 'ceiling', 'floor', 'stride', 'horizon', 'interval', 'quota', 'buffer', 'ledger', 'roster', 'register', 'schedule', 'manifest']
+const R35_MODULES = ['gauge', 'berth', 'ferry', 'crane', 'pilot', 'quay', 'swell', 'anchor', 'buoy', 'dock', 'current', 'harbor', 'atlas']
+const R35_TAILS = ['holds across the morning run', 'matches the port sheet again', 'reads clean on the north quay', 'lines up with the pilot board', 'stays inside the band all night', 'agrees with the harbor master', 'tracks the spring peak closely', 'clears the overnight replay']
+const r35Pick = (list: string[], seed: number): string => list[((seed * 2654435761) >>> 0) % list.length]
+const r35Verb = (index: number, seed: number): string => (index % 3 === 2 ? 'passed' : r35Pick(['fixed', 'resolved', 'updated'], seed))
+const r35Filler = (i: number): string => [
+  `${r35Pick(R35_SUBJECTS, i)} ${r35Verb(i, i * 7)} the ${r35Pick(R35_NOUNS, i * 3)} ${r35Pick(R35_PARTS, i * 5)} in tidal/src/${r35Pick(R35_MODULES, i * 11)}/${r35Pick(R35_NOUNS, i * 13)}.ts,`,
+  `so the ${r35Pick(R35_PARTS, i * 17)} ${r35Pick(R35_TAILS, i * 19)}.`,
+  `${r35Pick(R35_SUBJECTS, i * 23)} ${r35Verb(i, i * 29)} the ${r35Pick(R35_NOUNS, i * 31)} ${r35Pick(R35_PARTS, i * 37)} beside tidal/src/${r35Pick(R35_MODULES, i * 41)}/${r35Pick(R35_PARTS, i * 43)}.ts`,
+  `while the ${r35Pick(R35_NOUNS, i * 47)} ${r35Pick(R35_TAILS, i * 53)}.`,
+].join(' ')
+const R35_REPLY = [
+  'The summary is ready for you: [docs/summary-2026-01-01.md](docs/summary-2026-01-01.md) -- A fresh session reads it first, then `JOURNAL.md`.',
+  '',
+  'What\'s in it:',
+  '- **Where things stand:** Quillmark went out on all four terminals tonight. Q is yours to post, and the Wavlet video waits for your track. Ferrovane is next, tomorrow at 18:30.',
+  '- **Numbers:** Pierglass is at 101 listeners, and the tidal Rill has 68 views. It also has the Wavlet, Q, Saltway, Foamrig and Buoybell figures.',
+  '- **Timeline:** the harbor comparison and the berth-gap rule, the tidal day, the Pierglass diagnosis, dropping beacons and setting archives aside.',
+  '- **Open items:** six Wavlet videos, each needing a track from you; turning the berth alarms back on day 9; the harbor connector waiting for your sign-in.',
+  '- **Your rules,** plus how-to notes so the new session doesn\'t have to rediscover anything.',
+].join('\n')
+// The trap: every item a **Label:** bullet, the lead-in ending in ":", the only signal words a bare "Next" and "Needs".
+const R35_LABEL_REPLY = [
+  'Where it all stands now:',
+  '- **Shipped:** the gauge card went out on all three harbor boards at 21:40.',
+  '- **Figures:** the harbor board shows 340 readers and 12 replies.',
+  '- **Next:** the ferrovane card goes out tomorrow at 08:15.',
+  '- **Needs:** one cover image from you for the quillmark card.',
+].join('\n')
+const R35_NARRATION = 'Checking the importer next:'
+const statusSession = (finalReply: string): string => {
+  const S = 'tidal-summary-r35'
+  const rows: string[] = []
+  const say = (value: string, tool?: { name: string; input: Record<string, unknown>; output: string }): void => {
+    const content: Array<Record<string, unknown>> = [{ type: 'text', text: value }]
+    const id = `toolu_${rows.length}`
+    if (tool) content.push({ type: 'tool_use', id, name: tool.name, input: tool.input })
+    rows.push(JSON.stringify({ type: 'assistant', sessionId: S, message: { role: 'assistant', model: 'claude-test', content } }))
+    if (tool) rows.push(JSON.stringify({ type: 'user', sessionId: S, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: tool.output }] } }))
+  }
+  const ask = (value: string): void => { rows.push(JSON.stringify({ type: 'user', sessionId: S, message: { role: 'user', content: value } })) }
+  for (let index = 0; index < 100; index += 1) {
+    ask(`Post the quillmark card ${index} to the harbor queue and check the tidal station ${index}.`)
+    say(`Opening station ${index}:`, { name: 'Bash', input: { command: `cat tidal/data/station-${index}.csv` }, output: `station,level\n${index},${100 + index}` })
+    say(r35Filler(index))
+  }
+  ask('Write the summary so a fresh session can pick this up.')
+  say('Reading the journal first, so the summary and the journal tell the same story about tonight and nothing is said twice in two different ways:', { name: 'Read', input: { file_path: 'C:\\Users\\sam\\Projects\\tidal\\JOURNAL.md' }, output: '# Journal\n\n2026-01-01: the tidal Rill.' })
+  say('The journal stops at the tidal Rill. Adding the closing figures and the harbor comparison to it before the summary goes in, so both carry the same story:', { name: 'Edit', input: { file_path: 'C:\\Users\\sam\\Projects\\tidal\\JOURNAL.md', old_string: 'the tidal Rill.', new_string: 'the tidal Rill, and the closing figures.' }, output: 'The file has been updated.' })
+  say(R35_NARRATION, { name: 'Bash', input: { command: 'git -C tidal status --short' }, output: ' M JOURNAL.md' })
+  say('Writing the summary file now, with the timeline, the figures and the open items each in their own section, so a fresh session reads them in order:', { name: 'Write', input: { file_path: 'C:\\Users\\sam\\Projects\\tidal\\docs\\summary-2026-01-01.md', content: '# Summary\n\nSee the list.\n' }, output: 'File created successfully' })
+  say(finalReply)
+  return claudeCodeJsonlToTranscript(`${rows.join('\n')}\n`).transcript
+}
+const r35EvidenceText = (capsule: string): string => ['## CURRENT FINAL STATE', '## OPEN LOOPS', '## DO NOT REPEAT', '## DECISION LOG'].map((heading) => sectionOf(capsule, heading)).join('\n')
+const r35Transcript = statusSession(R35_REPLY)
+const r35Capsule = new Singularity().process(r35Transcript).compressed
+const r35Story = bodyOutsideDictionary(r35Capsule)
+const r35Budget = narrativeBudget(r35Transcript.length)
+check('R35: fixture is compressed, not passed through', /^## \[CLUSTER-\d+: /m.test(r35Capsule), r35Capsule.slice(0, 200))
+check('R35: fixture keeps the list past the stop reply\'s cut', !stopField(r35Capsule, 'last assistant reply:').includes('four terminals'), stopField(r35Capsule, 'last assistant reply:'))
+check('R35: fixture story is cut to its budget', r35Story.length <= r35Budget && r35Story.length > r35Budget * 0.9, `story ${r35Story.length}, budget ${r35Budget}`)
+const r35Missing = ['four terminals', '101 listeners', '18:30'].filter((fact) => !r35Story.includes(fact))
+check('R35: the final status list reaches the story (four terminals, 101 listeners, 18:30)', r35Missing.length === 0, `missing: ${r35Missing.join(', ')}`)
+expectBucket('R35: the lead-in alone is never evidence', 'What\'s in it:', (b) => b === null)
+expectBucket('R35: narration before a tool call is still never evidence', R35_NARRATION, (b) => b === null)
+check('R35: no evidence line is the bare lead-in or the narration', !/What's in it:\s*$/m.test(r35EvidenceText(r35Capsule)) && !r35EvidenceText(r35Capsule).includes('Checking the importer'), r35EvidenceText(r35Capsule))
+const r35LabelStory = bodyOutsideDictionary(new Singularity().process(statusSession(R35_LABEL_REPLY)).compressed)
+const r35LabelMissing = ['21:40', '340 readers'].filter((fact) => !r35LabelStory.includes(fact))
+check('R35 trap: a list of **Label:** bullets under a ":" lead-in reaches the story (21:40, 340 readers)', r35LabelMissing.length === 0, `missing: ${r35LabelMissing.join(', ')}`)
+
 // Topic names come from real subjects, not filler words.
 const fillerMap = sessionMapOf(new Singularity().process(read('fixtures/engine/topics-filler.txt')).compressed).toLowerCase()
 check('topics: session map exists', fillerMap.length > 0, 'no SESSION MAP bullets')

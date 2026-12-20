@@ -222,7 +222,11 @@ const COMPLETED_PATTERN = /\b(completed?|done|fixed|already fixed|implemented|ad
 const DONE_VERB_PATTERN = /(?:^|:\s*|\b(?:I|we|you|he|she|it|they|PR(?:\s*#?\d+)?|pull request(?:\s*#?\d+)?|branch(?:\s+`[^`\n]+`)?)\s+|(?<!(?:\b(?:nothing|none|no|not|never)|n['’]t)(?:\s+[\w#'’]+){0,2}\s+)\b(?:has|have|was|were|is|are|been)\s+|`[^`\n]+`\s+)(?:(?:just|now|also|then|finally|already)\s+)?(?:merged|released|tagged|opened|ran|built|wrote|written|sent|uploaded|reviewed)\b/i
 const VERIFIED_PATTERN = /\b(verified|validated|tested|passed|confirmed|build succeeded|build passed|checks passed|works|live|screenshot|previewed)\b/i
 // "needs" only as a verb ("needs to", "needs the …"), and no bare "next": "the next model needs most …" is not an open item.
+// Classification only (classifyEvidence); signalScore keeps PENDING_SIGNAL_PATTERN.
 const PENDING_PATTERN = /\b(pending|open loop|todo|needs? (?:to|a|an|the|your|his|her|their|more|another|fixing|work|review)|remaining|still|blocker|blocked|failed|error|waiting|review required|not done|must)\b/i
+// Scoring only (signalScore): the 4.9.0 pending words, bare "next" and "needs" included. They rank the detail stream,
+// so narrowing them for classification must not sink a status list ("Ferrovane is next, …") below lines it outranks.
+const PENDING_SIGNAL_PATTERN = /\b(pending|open loop|todo|needs?|next|remaining|still|blocker|blocked|failed|error|waiting|review required|not done|must)\b/i
 // Step markers only: a sentence-initial "Next", "next step/up/task/action", "I'll continue", "where to continue", "follow-up", "remaining".
 const NEXT_PATTERN = /^next\b|\bnext (?:step|up|task|action)s?\b|\b(?:I['’]ll|we['’]ll|will) (?:now |next )?(?:continue|resume)\b|\bwhere to continue\b|\bfollow[- ]up\b|\bremaining\b/i
 // Scoring only (signalScore); the rules bucket uses IMPERATIVE_RULE_PATTERN.
@@ -1447,7 +1451,7 @@ export class Singularity {
     if (SIGNAL_PATTERN.test(source)) score += 4
     if (COMPLETED_PATTERN.test(source)) score += 3
     if (VERIFIED_PATTERN.test(source)) score += 3
-    if (PENDING_PATTERN.test(source)) score += 3
+    if (PENDING_SIGNAL_PATTERN.test(source)) score += 3
     if (DO_NOT_PATTERN.test(source)) score += 4
     if (DECISION_PATTERN.test(source)) score += 2
     if (this.extractArtifacts(source).length) score += 2
