@@ -71,6 +71,17 @@ interface Evidence {
   doNot: string[]
   decisions: string[]
   artifacts: string[]
+  /** Segment index of each open (pending / next) line's latest copy; OPEN LOOPS lists the newest first. */
+  order: Map<string, number>
+  /** Open lines a later completed or verified line closed, with no later copy still open. */
+  superseded: string[]
+}
+
+/** An evidence line with the sentence it renders and the segment it came from (internal; never rendered). */
+interface DatedLine {
+  line: string
+  sentence: string
+  index: number
 }
 
 // `\nUsers`, `\tDesktop`: an escape letter glued to a capitalised segment is a
@@ -188,6 +199,28 @@ const OPEN_WORD_PATTERN = new RegExp(
   'gi',
 )
 const OPEN_NEGATED_BEFORE = /(?:\b(?:nothing|none|not|no|no longer|never|without)|n['’]t)(?:\s+[\w'’]+){0,4}\s*$/i
+// Newer state outranks older: a pending or next line closes when a completed or verified line from a later segment
+// holds the past tense of its action verb. Git and release verbs close with no shared word ("Pushed and opened PR #7"
+// closes "push the branch"); the other verbs also need a shared content word, so "Fixed the cache key" leaves
+// "fix the importer retry" open.
+const RELEASE_VERB_PASTS: Record<string, string[]> = {
+  push: ['pushed'], merge: ['merged'], commit: ['committed'], deploy: ['deployed'],
+  publish: ['published'], release: ['released'], tag: ['tagged'], open: ['opened'],
+}
+const WORK_VERB_PASTS: Record<string, string[]> = {
+  fix: ['fixed'], add: ['added'], update: ['updated'], create: ['created'], write: ['wrote', 'written'], test: ['tested'],
+  run: ['ran'], build: ['built'], review: ['reviewed'], send: ['sent'], upload: ['uploaded'],
+}
+const RELEASE_VERBS = new Set(Object.keys(RELEASE_VERB_PASTS))
+const ACTION_VERBS = new Set([...RELEASE_VERBS, ...Object.keys(WORK_VERB_PASTS)])
+const VERB_OF_PAST = new Map(Object.entries({ ...RELEASE_VERB_PASTS, ...WORK_VERB_PASTS }).flatMap(([verb, pasts]) => pasts.map((past) => [past, verb] as const)))
+const PAST_FORMS = [...VERB_OF_PAST.keys()].join('|')
+// The first listed verb of an open line; a word used as a label ("Open: the merge of PR #7 …") yields to a verb after it.
+const ACTION_VERB_PATTERN = new RegExp(String.raw`(?<![\w-])(${[...ACTION_VERBS].join('|')})(?![\w-])(:?)`, 'gi')
+// "not pushed yet", "not yet merged", "isn't merged": the open action is the verb that is not done.
+const NOT_DONE_PATTERN = new RegExp(String.raw`(?:\bnot|n['’]t)\s+(?:yet\s+)?(${PAST_FORMS})(?![\w-])`, 'i')
+const PAST_VERB_PATTERN = new RegExp(String.raw`(?<![\w-])(${PAST_FORMS})(?![\w-])`, 'gi')
+const TIMELINE_ORDER: TimelineMarker[] = ['early-session', 'mid-session', 'late-session', 'final-known-state']
 const DECISION_PATTERN = /\b(decided|decision|chose|agreed|rejected|switched|will use|we(?:'ll| will)? keep|going with|(?:my|his|her|their|your) call)\b/i
 // Decision words that are negated ("not a decision", "haven't decided": only determiners or adverbs in between, so
 // "Without debate we decided" stays a decision) or still to come ("I'll give you my decision", "after I give you my
@@ -365,13 +398,15 @@ export class Singularity {
     const topics = this.detectTopics(originalText)
     const topicScores = this.detectTopicScores(segments, topics)
     const evidence = this.extractEvidence(segments, budget)
+    const stale = new Set(evidence.superseded)
     const clusters = this.buildClusters(segments, topicScores, topics)
+    const turns = this.extractTurns(originalText)
     const lines: string[] = []
 
     lines.push('# VantaCore Memory Capsule')
     lines.push(`token estimate: ${TOKEN_ESTIMATION_METHOD}`)
     lines.push('')
-    const stopPoint = this.renderStopPoint(originalText)
+    const stopPoint = this.renderStopPoint(originalText, turns)
     lines.push(...stopPoint)
 
     lines.push('## SESSION MAP')
@@ -394,7 +429,15 @@ export class Singularity {
     const verified = this.freshLines(evidence.verified, stateCount, used)
     const pending = this.freshLines(evidence.pending, stateCount, used)
     const next = this.freshLines(evidence.next, stateCount, used)
-    const openLoops = this.freshLines([...evidence.pending, ...evidence.next], listCount, used)
+    const openLoops = this.freshLines(this.newestFirst([...evidence.pending, ...evidence.next], evidence.order), listCount, used)
+    // The last reply's closing question waits on the user: it leads OPEN LOOPS. When every open item already shows
+    // under pending / next, the section points there instead of reading "none".
+    const question = this.closingQuestion(turns)
+    const openLines = [
+      ...(question ? [`asked, waiting on the user: ${question}`] : []),
+      ...openLoops,
+      ...(!openLoops.length && (pending.length || next.length) ? ['see pending / next likely step above'] : []),
+    ]
     const doNot = this.freshLines(evidence.doNot, listCount, used)
     const decisions = this.freshLines(evidence.decisions, listCount, used)
     const artifacts = this.freshLines(evidence.artifacts, listCount, used)
@@ -407,7 +450,7 @@ export class Singularity {
     lines.push('')
 
     lines.push('## OPEN LOOPS / NEXT ACTIONS')
-    lines.push(...this.renderBulletList(openLoops, 'none clearly detected; continue from final-known-state cluster and re-check latest artifacts', listCount))
+    lines.push(...this.renderBulletList(openLines, 'none clearly detected; continue from final-known-state cluster and re-check latest artifacts', listCount + 1))
     lines.push('')
 
     lines.push('## DO NOT REPEAT / DO NOT CHANGE')
@@ -451,7 +494,7 @@ export class Singularity {
     const fileCount = scaleCount(5, budget)
     for (const [clusterIndex, cluster] of clusters.entries()) {
       const clusterId = `CLUSTER-${String(clusterIndex + 1).padStart(2, '0')}`
-      const clusterEvidence = this.extractEvidence(cluster.segments, budget)
+      const clusterEvidence = this.extractEvidence(cluster.segments, budget, stale)
       const actions = this.freshLines(clusterEvidence.completed, actionCount, used)
       const clusterDecisions = this.freshLines(clusterEvidence.decisions, decisionCount, used)
       const clusterLoops = this.freshLines(clusterEvidence.pending, loopCount, used)
@@ -963,6 +1006,8 @@ export class Singularity {
   }
 
   private detectTopicScores(segments: Segment[], topics: TopicDefinition[]): TopicScore[] {
+    const segmentsPerMarker = new Map<TimelineMarker, number>()
+    for (const segment of segments) segmentsPerMarker.set(segment.marker, (segmentsPerMarker.get(segment.marker) ?? 0) + 1)
     const scores = topics.map((topic) => {
       let score = 0
       const markerScores = new Map<TimelineMarker, number>()
@@ -977,7 +1022,7 @@ export class Singularity {
       return {
         label: topic.label,
         score,
-        marker: this.highestMarker(markerScores),
+        marker: this.highestMarker(markerScores, segmentsPerMarker),
       }
     })
 
@@ -1036,23 +1081,38 @@ export class Singularity {
     return score
   }
 
-  private highestMarker(scores: Map<TimelineMarker, number>): TimelineMarker {
+  /**
+   * The marker where a topic is densest: its hits there per segment in that marker. Total mass would favour early
+   * markers, which hold more segments. Ties go to the later marker.
+   */
+  private highestMarker(scores: Map<TimelineMarker, number>, segmentsPerMarker: Map<TimelineMarker, number>): TimelineMarker {
     let best: TimelineMarker = 'early-session'
-    let bestScore = -1
-    for (const [marker, score] of scores.entries()) {
-      if (score > bestScore) {
+    let bestScore = 0
+    let bestSegments = 1
+    for (const marker of TIMELINE_ORDER) {
+      const score = scores.get(marker) ?? 0
+      const count = segmentsPerMarker.get(marker) ?? 0
+      if (score <= 0 || count <= 0) continue
+      // score / count >= bestScore / bestSegments, compared in integers so equal densities tie exactly.
+      if (score * bestSegments >= bestScore * count) {
         best = marker
         bestScore = score
+        bestSegments = count
       }
     }
     return best
   }
 
-  private extractEvidence(segments: Segment[], budget: number): Evidence {
-    const completed: string[] = []
-    const verified: string[] = []
-    const pending: string[] = []
-    const next: string[] = []
+  highestMarkerForTest(scores: Map<TimelineMarker, number>, segmentsPerMarker: Map<TimelineMarker, number>): TimelineMarker {
+    return this.highestMarker(scores, segmentsPerMarker)
+  }
+
+  /** `stale`: open lines already closed across the whole session, so a cluster never shows them as open. */
+  private extractEvidence(segments: Segment[], budget: number, stale: ReadonlySet<string> = new Set()): Evidence {
+    const completed: DatedLine[] = []
+    const verified: DatedLine[] = []
+    const pending: DatedLine[] = []
+    const next: DatedLine[] = []
     const doNot: string[] = []
     const decisions: string[] = []
     const artifacts: string[] = []
@@ -1067,10 +1127,11 @@ export class Singularity {
         const bucket = this.classifyEvidence(sentence)
         if (!bucket || !this.admitsEvidence(bucket, sentence)) continue
         const line = `[${segment.marker}] ${sentence}`
-        if (bucket === 'completed') completed.push(line)
-        else if (bucket === 'verified') verified.push(line)
-        else if (bucket === 'pending') pending.push(line)
-        else if (bucket === 'next') next.push(line)
+        const dated = { line, sentence, index: segment.index }
+        if (bucket === 'completed') completed.push(dated)
+        else if (bucket === 'verified') verified.push(dated)
+        else if (bucket === 'pending') pending.push(dated)
+        else if (bucket === 'next') next.push(dated)
         else if (bucket === 'doNot') doNot.push(line)
         else decisions.push(line)
       }
@@ -1080,15 +1141,92 @@ export class Singularity {
       }
     }
 
+    // Newer state outranks older: drop each open line that a later completed or verified line closed.
+    const done = this.finishedVerbs([...completed, ...verified])
+    const order = new Map<string, number>()
+    const closed = new Set<string>()
+    const open = (items: DatedLine[]): string[] => items
+      .filter((item) => {
+        if (stale.has(item.line)) return false
+        if (this.isSuperseded(item, done)) {
+          closed.add(item.line)
+          return false
+        }
+        order.set(item.line, Math.max(order.get(item.line) ?? -1, item.index))
+        return true
+      })
+      .map((item) => item.line)
+    const lines = (items: DatedLine[]): string[] => items.map((item) => item.line)
+    const openPending = open(pending)
+    const openNext = open(next)
+
     return {
-      completed: this.uniquePriority(this.sortEvidenceByTimeline(completed), scaleCount(7, budget)),
-      verified: this.uniquePriority(this.sortEvidenceByTimeline(verified), scaleCount(7, budget)),
-      pending: this.uniquePriority(this.sortEvidenceByTimeline(pending), scaleCount(9, budget)),
-      next: this.uniquePriority(this.sortEvidenceByTimeline(next), scaleCount(5, budget)),
+      completed: this.uniquePriority(this.sortEvidenceByTimeline(lines(completed)), scaleCount(7, budget)),
+      verified: this.uniquePriority(this.sortEvidenceByTimeline(lines(verified)), scaleCount(7, budget)),
+      pending: this.uniquePriority(this.sortEvidenceByTimeline(openPending), scaleCount(9, budget)),
+      next: this.uniquePriority(this.sortEvidenceByTimeline(openNext), scaleCount(5, budget)),
       doNot: this.uniquePriority(this.sortEvidenceByTimeline(doNot), scaleCount(7, budget)),
       decisions: this.uniquePriority(this.sortEvidenceByTimeline(decisions), scaleCount(7, budget)),
       artifacts: this.uniquePriority(artifacts, scaleCount(14, budget)),
+      order,
+      superseded: [...closed].filter((line) => !order.has(line)),
     }
+  }
+
+  /**
+   * For each action verb whose past tense a completed or verified line holds: the latest such segment, and for
+   * verbs outside the git/release family, the latest such segment per content word (the shared-word test).
+   */
+  private finishedVerbs(finished: DatedLine[]): Map<string, { latest: number; words: Map<string, number> }> {
+    const done = new Map<string, { latest: number; words: Map<string, number> }>()
+    for (const item of finished) {
+      let words: string[] | null = null
+      for (const match of item.sentence.matchAll(PAST_VERB_PATTERN)) {
+        const verb = VERB_OF_PAST.get(match[1].toLowerCase())
+        if (!verb) continue
+        const entry = done.get(verb) ?? { latest: -1, words: new Map<string, number>() }
+        entry.latest = Math.max(entry.latest, item.index)
+        if (!RELEASE_VERBS.has(verb)) {
+          words ??= this.contentTokens(item.sentence)
+          for (const word of words) entry.words.set(word, Math.max(entry.words.get(word) ?? -1, item.index))
+        }
+        done.set(verb, entry)
+      }
+    }
+    return done
+  }
+
+  /** An open line is closed by a later line holding its action verb's past tense (plus a shared word outside git/release verbs). */
+  private isSuperseded(item: DatedLine, done: Map<string, { latest: number; words: Map<string, number> }>): boolean {
+    const verb = this.actionVerb(item.sentence)
+    const finished = verb ? done.get(verb) : undefined
+    if (!finished || finished.latest <= item.index) return false
+    if (RELEASE_VERBS.has(verb)) return true
+    return this.contentTokens(item.sentence).some((word) => (finished.words.get(word) ?? -1) > item.index)
+  }
+
+  /** The open action: the verb in "not (yet) X-ed" / "isn't X-ed", else the first listed verb that is not a label. */
+  private actionVerb(sentence: string): string {
+    const notDone = NOT_DONE_PATTERN.exec(sentence)?.[1]
+    if (notDone) return VERB_OF_PAST.get(notDone.toLowerCase()) ?? ''
+    let label = ''
+    for (const match of sentence.matchAll(ACTION_VERB_PATTERN)) {
+      if (!match[2]) return match[1].toLowerCase()
+      label ||= match[1].toLowerCase()
+    }
+    return label
+  }
+
+  /** Words that say what a line is about: 4+ characters, backticks and apostrophes gone, no stop, status or action words. */
+  private contentTokens(sentence: string): string[] {
+    return sentence
+      .toLowerCase()
+      .replace(/[`'’]/g, '')
+      .split(/[^\p{L}\p{N}_-]+/u)
+      .map((token) => token.replace(/^-+|-+$/g, ''))
+      .filter((token) => token.length >= 4
+        && !STOP_WORDS.has(token) && !CONTINUITY_TERMS.has(token) && !GENERIC_TOPIC_WORDS.has(token)
+        && !ACTION_VERBS.has(token) && !VERB_OF_PAST.has(token))
   }
 
   private selectDetailSegments(segments: Segment[]): Segment[] {
@@ -2149,6 +2287,14 @@ export class Singularity {
     return picked
   }
 
+  /** Open lines from the latest segment first; lines from one segment keep their order. */
+  private newestFirst(items: string[], order: Map<string, number>): string[] {
+    return items
+      .map((item, position) => ({ item, position, index: order.get(item) ?? -1 }))
+      .sort((a, b) => b.index - a.index || a.position - b.position)
+      .map(({ item }) => item)
+  }
+
   private evidenceSentences(text: string): string[] {
     const cleaned = this.cleanEvidenceLine(text, 8000)
     if (!cleaned) return []
@@ -2192,8 +2338,7 @@ export class Singularity {
     return !this.isEmotionalNoise(sentence)
   }
 
-  private renderStopPoint(text: string): string[] {
-    const turns = this.extractTurns(text)
+  private renderStopPoint(text: string, turns = this.extractTurns(text)): string[] {
     let lastUser = ''
     let lastAssistant = ''
     if (turns.length) {
@@ -2430,6 +2575,20 @@ export class Singularity {
     if (!next || !reply.includes(next)) return reply
     const stripped = reply.replace(next, ' ').replace(/\s+/g, ' ').trim()
     return stripped.length >= 24 ? stripped : reply
+  }
+
+  /**
+   * The final sentence of the last assistant turn (even when a user turn follows it), when it is a question
+   * ("Should I merge PR #7 now?"); '' otherwise. Questions are never evidence: this one is the open loop that waits on the user.
+   */
+  private closingQuestion(turns: Array<{ role: 'user' | 'assistant'; text: string }>): string {
+    for (let index = turns.length - 1; index >= 0; index -= 1) {
+      if (turns[index].role !== 'assistant') continue
+      const sentences = this.cleanEvidenceLine(turns[index].text, Number.POSITIVE_INFINITY).split(/(?<=[.!?])\s+/)
+      const last = sentences[sentences.length - 1] ?? ''
+      return /\?["'’”)*_\]]*$/.test(last) ? this.cleanEvidenceLine(last, 300) : ''
+    }
+    return ''
   }
 
   private statedNextStep(assistant: string): string {
@@ -2860,5 +3019,12 @@ export const classifyForTest = (sentence: string): ReturnType<Singularity['class
 export const printUsedEntriesForTest = (output: string, entries: ReferenceEntry[], cap: number): string =>
   new Singularity().printUsedEntriesForTest(output, entries, cap)
 export const NON_CODE_MARKER_FOR_TEST = NON_CODE_ENTRIES_MARKER
+
+/** Test hook: the SESSION MAP marker for a topic's hits per marker and the segment count of each marker. */
+export const highestMarkerForTest = (scores: Record<string, number>, segmentsPerMarker: Record<string, number>): string =>
+  new Singularity().highestMarkerForTest(
+    new Map(Object.entries(scores)) as Map<TimelineMarker, number>,
+    new Map(Object.entries(segmentsPerMarker)) as Map<TimelineMarker, number>,
+  )
 
 export const recoverableCodeBodies = (text: string): string[] => new Singularity().recoverableBodies(text)

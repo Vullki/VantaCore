@@ -6,7 +6,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { classifyForTest, narrativeBudget, NON_CODE_MARKER_FOR_TEST, printUsedEntriesForTest, Singularity } from '../src/engine/singularity.ts'
+import { classifyForTest, highestMarkerForTest, narrativeBudget, NON_CODE_MARKER_FOR_TEST, printUsedEntriesForTest, Singularity } from '../src/engine/singularity.ts'
 import { bodyOutsideDictionary, clusterDetailLines, nonCodeDictionaryChars, printedNonCodeIds, sectionOf, sessionMapOf, storyChars } from './capsule-helpers.ts'
 
 let failures = 0
@@ -260,6 +260,94 @@ const prefixMap = sessionMapOf(new Singularity().process(prefixText).compressed)
 check('topic prefix: vanta is dropped next to vantacore', prefixMap.includes('vantacore') && !/\bvanta\b(?!core)/.test(prefixMap), prefixMap)
 const arabicOut = new Singularity().process(read('fixtures/engine/topics-arabic.txt')).compressed
 check('arabic: session map exists (not a pass-through)', arabicOut.includes('## SESSION MAP') && sessionMapOf(arabicOut).split('\n').filter(Boolean).length >= 1)
+
+// Newer state outranks older: a completed line from a later segment closes an open item (git and release verbs with
+// no shared word, other verbs only with one); the session map reads density; OPEN LOOPS leads with the closing
+// question and never reads "none" while items are open.
+const stationTurns = (index: number): string[] => [
+  `User:\nRead station ${index}.`,
+  `Assistant:\nStation ${index} sits at ${100 + index} cm in tidal/data/station-${index}.csv, inside the band for that hour.`,
+]
+const stateInput = (closing: string[]): string => {
+  const turns: string[] = []
+  for (let index = 0; index < 30; index += 1) {
+    turns.push(...stationTurns(index))
+    if (index === 3) turns.push('User:\nWhat is left?', 'Assistant:\nNext step: push the gauge branch. Next: fix the parser timeout. Next: fix the importer retry. The berth page is not yet deployed.')
+    if (index === 6) turns.push('User:\nThe ferry notes?', 'Assistant:\nPublished the ferry notes in tidal/docs/ferry.md.')
+    if (index === 9) turns.push('User:\nAnd then?', 'Assistant:\nNext step: publish the tide atlas.')
+    if (index === 12) turns.push('User:\nThe berth page?', 'Assistant:\nThe berth page is not yet deployed.')
+    if (index === 15) turns.push('User:\nThe gauge fix?', 'Assistant:\nNext step: commit the gauge fix. Committed the berth notes as 1a2b3c4.')
+    if (index === 18) turns.push('User:\nThe cache?', 'Assistant:\nCommitted 5e6f7a8 on the berth branch locally, not pushed yet.')
+    if (index === 20) turns.push('User:\nThe berth review?', 'Assistant:\nOpen: the berth review is your call.')
+    if (index === 24) turns.push('User:\nShip it.', 'Assistant:\nPushed and opened PR #12 for the cache.')
+    if (index === 25) turns.push('User:\nThe parser?', 'Assistant:\nFixed the parser timeout in tidal/src/parser.ts.')
+    if (index === 26) turns.push('User:\nThe berth page?', 'Assistant:\nDeployed the berth page to tidal/site/berth.html.')
+  }
+  turns.push(...closing)
+  return `${turns.join('\n\n')}\n`
+}
+const openLoopLines = (capsule: string): string[] => sectionOf(capsule, '## OPEN LOOPS').split('\n').slice(1).filter((line) => line.trim())
+const openState = (capsule: string): string => {
+  const state = sectionOf(capsule, '## CURRENT FINAL STATE')
+  return `${/pending:[\s\S]*$/.exec(state)?.[0] ?? ''}\n${sectionOf(capsule, '## OPEN LOOPS')}`
+}
+const stateCapsule = new Singularity().process(stateInput(['User:\nStatus?', 'Assistant:\nOpen: the gauge merge is your call. Should I merge PR #12 now?', 'User:\nLet me think about it.'])).compressed
+const stateOpen = openState(stateCapsule)
+check('supersession: fixture is compressed, not passed through', stateCapsule.includes('## OPEN LOOPS'), stateCapsule.slice(0, 200))
+check('supersession: a later "Pushed" closes "push the gauge branch" with no shared word', !stateOpen.includes('push the gauge branch'), stateOpen)
+check('supersession: a later "Pushed" closes "not pushed yet" (the verb in "not X-ed")', !stateOpen.includes('not pushed yet'), stateOpen)
+check('supersession: a later "Fixed the parser timeout" closes "fix the parser timeout" (shared words)', !stateOpen.includes('fix the parser timeout'), stateOpen)
+check('supersession: "Fixed the parser timeout" leaves "fix the importer retry" open (no shared word)', stateOpen.includes('Next: fix the importer retry.'), stateOpen)
+check('supersession: a later "Deployed" closes every earlier "not yet deployed" copy', !stateOpen.includes('not yet deployed'), stateOpen)
+check('supersession: an older "Published" leaves "publish the tide atlas" open', stateOpen.includes('Next step: publish the tide atlas.'), stateOpen)
+check('supersession: a "Committed" in the same segment leaves "commit the gauge fix" open', stateOpen.includes('Next step: commit the gauge fix.'), stateOpen)
+check('supersession: a label word ("Open:") is not the action, so "opened" leaves "the berth review" open', stateOpen.includes('Open: the berth review is your call.'), stateOpen)
+// Cluster summaries and cluster "open loops:" lists (the detail stream is history and may quote old lines).
+const clusterOpenText = (capsule: string): string => {
+  const kept: string[] = []
+  let inLoops = false
+  for (const line of capsule.split('\n')) {
+    if (line.startsWith('summary:')) kept.push(line)
+    if (line === 'open loops:') inLoops = true
+    else if (inLoops && line.startsWith('- ')) kept.push(line)
+    else inLoops = false
+  }
+  return kept.join('\n')
+}
+const CLOSED_ITEMS = /push the gauge branch|not pushed yet|fix the parser timeout|not yet deployed/
+check('supersession: closed items stay out of cluster summaries and cluster open loops', !CLOSED_ITEMS.test(clusterOpenText(stateCapsule)), clusterOpenText(stateCapsule))
+const stateLoops = openLoopLines(stateCapsule)
+check('open loops: the last reply\'s closing question leads, even with a user turn after it', stateLoops[0] === '- asked, waiting on the user: Should I merge PR #12 now?', stateLoops.join('\n'))
+check('open loops: with every open item shown above, the section points to pending / next', stateLoops.includes('- see pending / next likely step above') && !stateLoops.some((line) => line.includes('none clearly detected')), stateLoops.join('\n'))
+
+const quietTurns = Array.from({ length: 40 }, (_, index) => stationTurns(index)).flat()
+const quietCapsule = new Singularity().process(`${[...quietTurns, 'User:\nDone?', 'Assistant:\nAll forty stations read.'].join('\n\n')}\n`).compressed
+check('open loops: quiet fixture is compressed, not passed through', quietCapsule.includes('## OPEN LOOPS'), quietCapsule.slice(0, 200))
+check('open loops: "none clearly detected" when nothing is open and nothing was asked', openLoopLines(quietCapsule).length === 1 && openLoopLines(quietCapsule)[0].startsWith('none clearly detected'), openLoopLines(quietCapsule).join('\n'))
+const askedCapsule = new Singularity().process(`${[...quietTurns, 'User:\nDone?', 'Assistant:\nAll forty stations read. Want the weekly chart too?'].join('\n\n')}\n`).compressed
+check('open loops: a closing question alone is the only line (no "none", no pointer)', openLoopLines(askedCapsule).join('\n') === '- asked, waiting on the user: Want the weekly chart too?', openLoopLines(askedCapsule).join('\n'))
+
+const CREWS = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel']
+const crewTurns = [...quietTurns]
+for (const crew of CREWS) {
+  crewTurns.push('User:\nThe crew?', `Assistant:\nWaiting on the ${crew} crew for the north gauge.`)
+  crewTurns.push('User:\nThe buoy?', `Assistant:\nNext: check the ${crew} buoy.`)
+}
+crewTurns.push('User:\nThanks.', 'Assistant:\nNoted.')
+const crewLoops = openLoopLines(new Singularity().process(`${crewTurns.join('\n\n')}\n`).compressed)
+// Rank by place in the session: each crew's pending line comes just before its next line.
+const crewRank = (line: string): number => {
+  const crew = CREWS.findIndex((name) => line.includes(` ${name} `))
+  return crew < 0 ? -1 : crew * 2 + (line.includes('Next: check') ? 1 : 0)
+}
+const ranks = crewLoops.map(crewRank)
+check('open loops: items from the latest segment first, pending and next interleaved', ranks.length >= 2 && ranks.every((rank, index) => rank >= 0 && (index === 0 || rank < ranks[index - 1])) && crewLoops.some((line) => line.includes('Waiting on')) && crewLoops.some((line) => line.includes('Next: check')), crewLoops.join('\n'))
+
+// Session map marker by density (hits per segment in that marker), ties to the later marker.
+const realShape = { 'early-session': 178, 'mid-session': 212, 'late-session': 162, 'final-known-state': 41 }
+check('session map: 46 hits in 41 final segments beat 66 hits in 178 early ones', highestMarkerForTest({ 'early-session': 66, 'final-known-state': 46 }, realShape) === 'final-known-state')
+check('session map: equal density goes to the later marker', highestMarkerForTest({ 'early-session': 4, 'late-session': 2 }, { 'early-session': 8, 'late-session': 4 }) === 'late-session')
+check('session map: a denser early marker stays early', highestMarkerForTest({ 'early-session': 10, 'mid-session': 1 }, { 'early-session': 10, 'mid-session': 100 }) === 'early-session')
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`)
