@@ -272,7 +272,7 @@ const stateInput = (closing: string[]): string => {
   const turns: string[] = []
   for (let index = 0; index < 30; index += 1) {
     turns.push(...stationTurns(index))
-    if (index === 3) turns.push('User:\nWhat is left?', 'Assistant:\nNext step: push the gauge branch. Next: fix the parser timeout. Next: fix the importer retry. The berth page is not yet deployed.')
+    if (index === 3) turns.push('User:\nWhat is left?', 'Assistant:\nNext step: push the gauge branch. Next: fix the parser timeout. Next: fix the importer retry in tidal/src/importer.ts. The berth page is not yet deployed.')
     if (index === 6) turns.push('User:\nThe ferry notes?', 'Assistant:\nPublished the ferry notes in tidal/docs/ferry.md.')
     if (index === 9) turns.push('User:\nAnd then?', 'Assistant:\nNext step: publish the tide atlas.')
     if (index === 12) turns.push('User:\nThe berth page?', 'Assistant:\nThe berth page is not yet deployed.')
@@ -297,7 +297,7 @@ check('supersession: fixture is compressed, not passed through', stateCapsule.in
 check('supersession: a later "Pushed" closes "push the gauge branch" with no shared word', !stateOpen.includes('push the gauge branch'), stateOpen)
 check('supersession: a later "Pushed" closes "not pushed yet" (the verb in "not X-ed")', !stateOpen.includes('not pushed yet'), stateOpen)
 check('supersession: a later "Fixed the parser timeout" closes "fix the parser timeout" (shared words)', !stateOpen.includes('fix the parser timeout'), stateOpen)
-check('supersession: "Fixed the parser timeout" leaves "fix the importer retry" open (no shared word)', stateOpen.includes('Next: fix the importer retry.'), stateOpen)
+check('supersession: "Fixed … tidal/src/parser.ts" leaves "fix the importer retry in tidal/src/importer.ts" open (two files in one repo share no word)', stateOpen.includes('Next: fix the importer retry in tidal/src/importer.ts.'), stateOpen)
 check('supersession: a later "Deployed" closes every earlier "not yet deployed" copy', !stateOpen.includes('not yet deployed'), stateOpen)
 check('supersession: an older "Published" leaves "publish the tide atlas" open', stateOpen.includes('Next step: publish the tide atlas.'), stateOpen)
 check('supersession: a "Committed" in the same segment leaves "commit the gauge fix" open', stateOpen.includes('Next step: commit the gauge fix.'), stateOpen)
@@ -393,6 +393,60 @@ const arabicAsk = new Singularity().process(`${arabicAskTurns.join('\n\n')}\n`).
 check('R19: a "؟" question is split off, so it is no decision', arabicAsk.includes('## DECISION LOG') && !sectionOf(arabicAsk, '## DECISION LOG').includes('hourly cache'), sectionOf(arabicAsk, '## DECISION LOG'))
 check('R19: the sentence after a "؟" question still counts', openState(arabicAsk).includes('The importer is still pending on the harbor feed.'), openState(arabicAsk))
 check('R19: a reply ending in "؟" leads OPEN LOOPS', openLoopLines(arabicAsk)[0] === '- asked, waiting on the user: هل أبدأ بالدمج؟', openLoopLines(arabicAsk).join('\n'))
+
+// Fix round 1: supersession closes only the same item. Each probe puts the open line at station 3 and the later line
+// at station 24; `open` says whether the item must still be listed under pending / next / OPEN LOOPS.
+const probeCapsule = (early: string, late: string): string => {
+  const turns: string[] = []
+  for (let index = 0; index < 30; index += 1) {
+    turns.push(...stationTurns(index))
+    if (index === 3) turns.push('User:\nWhat is left?', `Assistant:\n${early}`)
+    if (index === 24) turns.push('User:\nAnd?', `Assistant:\n${late}`)
+  }
+  turns.push('User:\nThanks.', 'Assistant:\nNoted.')
+  return new Singularity().process(`${turns.join('\n\n')}\n`).compressed
+}
+const expectOpen = (name: string, early: string, late: string, probe: string, open: boolean): void => {
+  const capsule = probeCapsule(early, late)
+  const state = openState(capsule)
+  check(`${name}: "${early}" ${open ? 'stays open' : 'closes'} after "${late}"`, capsule.includes('## OPEN LOOPS') && state.includes(probe) === open, state)
+}
+// I1: a path is no shared word, neither its directories nor its file name (one file holds many items).
+expectOpen('I1 probe A: two files in one repo share no word', 'Next: fix the importer retry in tidal/src/importer.ts.', 'Fixed the cache key in tidal/src/cache.ts.', 'fix the importer retry', true)
+expectOpen('I1 probe A0: no path on the open side', 'Next: fix the importer retry.', 'Fixed the cache key in tidal/src/cache.ts.', 'fix the importer retry', true)
+expectOpen('I1: the same file on both sides still closes', 'Next: fix the retry in tidal/src/importer.ts.', 'Fixed the retry in tidal/src/importer.ts.', 'fix the retry', false)
+expectOpen('I1: the same file is not the same item', 'Next, fix the tax ID on the invoice in tidal/src/invoice.ts.', 'Fixed the date bug in tidal/src/invoice.ts (commit abc1267).', 'fix the tax ID on the invoice', true)
+// I2: a negated past form ("not committed", "nothing was merged", "no PR was opened") or one after the / a / an
+// ("the opened file") finishes nothing.
+expectBucket('I2: "not committed yet" is pending', 'Fixed the parser timeout in tidal/src/parser.ts, not committed yet.', (b) => b === 'pending')
+expectBucket('I2: "nothing was merged" is not done', 'Checked tidal/src/x.ts; nothing was merged.', (b) => b !== 'completed')
+expectBucket('I2: "No PR was opened" is not done', 'No PR was opened for tidal/src/x.ts.', (b) => b !== 'completed')
+expectOpen('I2 probe B: "not committed yet" is no commit', 'Next step: commit the gauge fix in tidal/src/gauge.ts.', 'Fixed the parser timeout in tidal/src/parser.ts, not committed yet.', 'commit the gauge fix', true)
+expectOpen('I2 probe E: "nothing was merged" is no merge', 'PR #7 isn\'t merged.', 'Checked tidal/src/x.ts; nothing was merged.', 'isn\'t merged', true)
+expectOpen('I2: a done line holding "nothing was merged" is no merge', 'PR #7 isn\'t merged.', 'Fixed the parser timeout in tidal/src/parser.ts; nothing was merged.', 'isn\'t merged', true)
+expectOpen('I2: "No PR was opened" is no open', 'Next: open the PR for the cache.', 'No PR was opened for tidal/src/x.ts.', 'open the PR for the cache', true)
+expectOpen('I2: a done line holding "no PR was opened" is no open', 'Next: open the PR for the cache.', 'Fixed tidal/src/cache.ts; no PR was opened.', 'open the PR for the cache', true)
+expectOpen('I2 probe F: "the opened file" is an adjective, no open', 'Next: open the PR for the cache.', 'Updated the opened file tidal/src/tide.ts.', 'open the PR for the cache', true)
+expectOpen('I2: a later "Committed" still closes "not committed yet"', 'The gauge fix in tidal/src/gauge.ts is not committed yet.', 'Committed the gauge fix as 9c8d7e6.', 'not committed yet', false)
+// Ruling R20: the action verb comes only from a verb slot (sentence start after an optional label, or after to /
+// will / 'll / must / not (yet)); predicate and noun uses name no action.
+expectOpen('R20 probe C: "is still open" names no action', 'PR #7 is still open.', 'Opened PR #8 for tidal/docs/guide.md.', 'PR #7 is still open', true)
+expectOpen('R20: "the open PR" is an adjective, no action', 'The open PR #7 is still waiting on CI.', 'Opened PR #8 for tidal/docs/guide.md.', 'The open PR #7', true)
+expectOpen('R20: "the merge of" is a noun, no action', 'The merge of PR #7 is still blocked.', 'Merged PR #9 into main for tidal/src/x.ts.', 'The merge of PR #7', true)
+expectOpen('R20: "release notes" is a noun, no action', 'The release notes are still pending.', 'Released v1.2.0 from tidal/main.', 'The release notes', true)
+expectOpen('R20: a verb after a sentence-initial "Next," is the action', 'Next, push the gauge branch.', 'Pushed the gauge branch as 4d5e6f7.', 'push the gauge branch', false)
+expectOpen('R20: a verb after "need to" is the action', 'We still need to merge PR #7.', 'Merged PR #7 into main for tidal/src/x.ts.', 'need to merge PR #7', false)
+// Probe D, decided: with no action verb the line stays open (the safe side). Closing it by the shared "PR #7" would
+// need a model of PR states (open → merged / closed), which verb supersession does not have.
+expectOpen('R20 probe D (stays open by choice)', 'PR #7 is still open.', 'Merged PR #7 into main after tidal/src/x.ts checks passed.', 'PR #7 is still open', true)
+// Ruling R21: "is / are merged" count as done, but not after a negation.
+for (const sentence of ['PR #7 is merged.', 'The tide branches are merged into main.', 'PR #7 is now merged.']) {
+  expectBucket(`R21: done as "is / are" + past form: ${sentence}`, sentence, (b) => b === 'completed')
+}
+for (const sentence of ['PR #7 is not merged.', 'PR #7 is not yet merged.', 'Nothing is merged into main.', 'No branch is merged into main yet.', 'No PR has been merged.']) {
+  expectBucket(`R21: a negated "is / has been" + past form is not done: ${sentence}`, sentence, (b) => b !== 'completed')
+}
+expectOpen('R21: a later "PR #7 is merged." closes', 'PR #7 isn\'t merged.', 'PR #7 is merged.', 'isn\'t merged', false)
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`)

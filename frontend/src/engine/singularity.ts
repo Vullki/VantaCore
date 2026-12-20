@@ -174,9 +174,10 @@ const PHRASE_REPLACEMENTS: Array<[RegExp, string]> = [
 const COMPLETED_PATTERN = /\b(completed?|done|fixed|already fixed|implemented|added|updated|created|committed|pushed|deployed|published|submitted|approved|resolved|closed|finished)\b/i
 // More past forms of the supersession verbs. They double as adjectives ("the built bundle", "a sent folder"), so they
 // count as done only as a verb: at the start of a sentence or after a label colon, after a subject (I, we, PR #7, the
-// branch, `x`), or after has / have / was / were / been ("not been merged" and "hasn't been merged" stay open).
+// branch, `x`), or after has / have / was / were / is / are / been, unless a negation sits up to two words before
+// ("not been merged", "hasn't been merged", "nothing was merged", "No PR is merged" stay open).
 // Checked with COMPLETED_PATTERN in classifyEvidence only; signal scoring is unchanged.
-const DONE_VERB_PATTERN = /(?:^|:\s*|\b(?:I|we|you|he|she|it|they|PR(?:\s*#?\d+)?|pull request(?:\s*#?\d+)?|branch(?:\s+`[^`\n]+`)?|has|have|was|were)\s+|(?<!\b(?:not|never)\s+|n['’]t\s+)\bbeen\s+|`[^`\n]+`\s+)(?:(?:just|now|also|then|finally|already)\s+)?(?:merged|released|tagged|opened|ran|built|wrote|written|sent|uploaded|reviewed)\b/i
+const DONE_VERB_PATTERN = /(?:^|:\s*|\b(?:I|we|you|he|she|it|they|PR(?:\s*#?\d+)?|pull request(?:\s*#?\d+)?|branch(?:\s+`[^`\n]+`)?)\s+|(?<!(?:\b(?:nothing|none|no|not|never)|n['’]t)(?:\s+[\w#'’]+){0,2}\s+)\b(?:has|have|was|were|is|are|been)\s+|`[^`\n]+`\s+)(?:(?:just|now|also|then|finally|already)\s+)?(?:merged|released|tagged|opened|ran|built|wrote|written|sent|uploaded|reviewed)\b/i
 const VERIFIED_PATTERN = /\b(verified|validated|tested|passed|confirmed|build succeeded|build passed|checks passed|works|live|screenshot|previewed)\b/i
 // "needs" only as a verb ("needs to", "needs the …"), and no bare "next": "the next model needs most …" is not an open item.
 const PENDING_PATTERN = /\b(pending|open loop|todo|needs? (?:to|a|an|the|your|his|her|their|more|another|fixing|work|review)|remaining|still|blocker|blocked|failed|error|waiting|review required|not done|must)\b/i
@@ -196,7 +197,7 @@ const CALL_TERMS = String.raw`is (?:your|his|her|their|my) call|stays (?:your|hi
 const CALL_PENDING_PATTERN = new RegExp(String.raw`\b(?:${CALL_TERMS})\b`, 'i')
 // Pending items that need no artifact: they say plainly what is still open, and they classify as pending even
 // without a PENDING_PATTERN word. Open by their own negation: "not done", "The branch is not yet merged.", "PR #7 isn't merged.".
-const OPEN_STATE_PATTERN = /\bnot done\b|\bnot (?:yet )?(?:merged|pushed|deployed|published|released|tested)\b|n['’]t (?:yet )?(?:merged|pushed|deployed|published|released|tested)\b/i
+const OPEN_STATE_PATTERN = /\bnot done\b|\bnot (?:yet )?(?:merged|pushed|committed|deployed|published|released|tested)\b|n['’]t (?:yet )?(?:merged|pushed|committed|deployed|published|released|tested)\b/i
 // Open words; each counts only when OPEN_NEGATED_BEFORE does not match the text before it ("no longer blocked",
 // "Nothing pending"). A bare "to do" counts only as a list marker (sentence start or after a colon), not "easy to do".
 const OPEN_WORD_PATTERN = new RegExp(
@@ -220,11 +221,19 @@ const RELEASE_VERBS = new Set(Object.keys(RELEASE_VERB_PASTS))
 const ACTION_VERBS = new Set([...RELEASE_VERBS, ...Object.keys(WORK_VERB_PASTS)])
 const VERB_OF_PAST = new Map(Object.entries({ ...RELEASE_VERB_PASTS, ...WORK_VERB_PASTS }).flatMap(([verb, pasts]) => pasts.map((past) => [past, verb] as const)))
 const PAST_FORMS = [...VERB_OF_PAST.keys()].join('|')
-// The first listed verb of an open line; a word used as a label ("Open: the merge of PR #7 …") yields to a verb after it.
-const ACTION_VERB_PATTERN = new RegExp(String.raw`(?<![\w-])(${[...ACTION_VERBS].join('|')})(?![\w-])(:?)`, 'gi')
+// The open line's action is the first listed verb in a verb slot: the sentence start (after a list mark or a label such
+// as "Next step:" or a step word such as "Next,"), or after to / will / 'll / must / not (yet); a verb with a colon is
+// the label itself. Predicate and noun uses name no action: "PR #7 is still open", "the open PR", "Open: the merge of
+// PR #7 …", "the release notes".
+const ACTION_VERB_PATTERN = new RegExp(String.raw`(?:^\s*(?:[-*•]\s*)?(?:[^:]{1,30}:\s+)?|\b(?:to|will|must|not(?:\s+yet)?)\s+|['’]ll\s+)(?:(?:just|now|also|then|first|next|finally|please),?\s+)?(${[...ACTION_VERBS].join('|')})(?![\w:-])`, 'i')
 // "not pushed yet", "not yet merged", "isn't merged": the open action is the verb that is not done.
 const NOT_DONE_PATTERN = new RegExp(String.raw`(?:\bnot|n['’]t)\s+(?:yet\s+)?(${PAST_FORMS})(?![\w-])`, 'i')
 const PAST_VERB_PATTERN = new RegExp(String.raw`(?<![\w-])(${PAST_FORMS})(?![\w-])`, 'gi')
+// A past form right after the / a / an is an adjective ("the opened file", "a fixed limit"), not a finished action.
+const DETERMINER_BEFORE = /\b(?:the|a|an)\s+$/i
+// A path is no content word. Its directories name the repo, not the item, and one file holds many items: "Fixed the
+// date bug in billing/invoice.py" leaves "fix the tax ID in billing/invoice.py" open.
+const PATH_TOKEN_PATTERN = /[\p{L}\p{N}_.~-]*(?:[\\/][\p{L}\p{N}_.~-]*)+/gu
 const TIMELINE_ORDER: TimelineMarker[] = ['early-session', 'mid-session', 'late-session', 'final-known-state']
 const DECISION_PATTERN = /\b(decided|decision|chose|agreed|rejected|switched|will use|we(?:'ll| will)? keep|going with|(?:my|his|her|their|your) call)\b/i
 // Decision words that are negated ("not a decision", "haven't decided": only determiners or adverbs in between, so
@@ -1188,7 +1197,9 @@ export class Singularity {
       let words: string[] | null = null
       for (const match of item.sentence.matchAll(PAST_VERB_PATTERN)) {
         const verb = VERB_OF_PAST.get(match[1].toLowerCase())
-        if (!verb) continue
+        const before = item.sentence.slice(0, match.index)
+        // "not committed yet", "nothing was merged", "no PR was opened", "the opened file" finish nothing.
+        if (!verb || OPEN_NEGATED_BEFORE.test(before) || DETERMINER_BEFORE.test(before)) continue
         const entry = done.get(verb) ?? { latest: -1, words: new Map<string, number>() }
         entry.latest = Math.max(entry.latest, item.index)
         if (!RELEASE_VERBS.has(verb)) {
@@ -1210,23 +1221,22 @@ export class Singularity {
     return this.contentTokens(item.sentence).some((word) => (finished.words.get(word) ?? -1) > item.index)
   }
 
-  /** The open action: the verb in "not (yet) X-ed" / "isn't X-ed", else the first listed verb that is not a label. */
+  /** The open action: the verb in "not (yet) X-ed" / "isn't X-ed", else the first listed verb in a verb slot; none otherwise. */
   private actionVerb(sentence: string): string {
     const notDone = NOT_DONE_PATTERN.exec(sentence)?.[1]
     if (notDone) return VERB_OF_PAST.get(notDone.toLowerCase()) ?? ''
-    let label = ''
-    for (const match of sentence.matchAll(ACTION_VERB_PATTERN)) {
-      if (!match[2]) return match[1].toLowerCase()
-      label ||= match[1].toLowerCase()
-    }
-    return label
+    return ACTION_VERB_PATTERN.exec(sentence)?.[1].toLowerCase() ?? ''
   }
 
-  /** Words that say what a line is about: 4+ characters, backticks and apostrophes gone, no stop, status or action words. */
+  /**
+   * Words that say what a line is about: 4+ characters, backticks and apostrophes gone, no stop, status or action words.
+   * Paths are dropped (PATH_TOKEN_PATTERN).
+   */
   private contentTokens(sentence: string): string[] {
     return sentence
       .toLowerCase()
       .replace(/[`'’]/g, '')
+      .replace(PATH_TOKEN_PATTERN, ' ')
       .split(/[^\p{L}\p{N}_-]+/u)
       .map((token) => token.replace(/^-+|-+$/g, ''))
       .filter((token) => token.length >= 4
