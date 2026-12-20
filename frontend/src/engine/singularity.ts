@@ -207,6 +207,19 @@ const COMMAND_PATTERN = /^(?:PS\s+[A-Z]:\\.*?>\s*)?(?:\$|>)?\s*(?:git|rg|npm|pnp
 const FILE_OR_URL_PATTERN = /(?:https?:\/\/[^\s)<>"']+|(?<![A-Za-z])[A-Za-z]:[/\\][^\s<>"']+|(?:[\w.-]+\/)+[\w.-]+\.[A-Za-z0-9]+|\b[\w.-]+\.(?:tsx|ts|jsx|js|json|md|txt|html|css|png|jpg|jpeg|webp|xml|yml|yaml|toml|py|sh|ps1|bat|log)\b)/g
 const REFERENCE_PATTERN = /\[(?:CMD|PROMPT|CODE)-\d{2}\]/
 
+/** Common English word, or an inflected form of one (platforms, scared, running, quickly). Invented names like quaynote stay uncommon. */
+const isCommonWord = (word: string): boolean => {
+  if (COMMON_ENGLISH_WORDS.has(word)) return true
+  for (const suffix of ['s', 'es', 'ed', 'd', 'ing', 'ly', 'ies']) {
+    if (!word.endsWith(suffix)) continue
+    const stem = word.slice(0, -suffix.length)
+    if (stem.length < 3) continue
+    if (COMMON_ENGLISH_WORDS.has(stem) || COMMON_ENGLISH_WORDS.has(`${stem}e`) || (suffix === 'ies' && COMMON_ENGLISH_WORDS.has(`${stem}y`))) return true
+    if (/(.)\1$/.test(stem) && (suffix === 'ed' || suffix === 'ing') && COMMON_ENGLISH_WORDS.has(stem.slice(0, -1))) return true
+  }
+  return false
+}
+
 export class Singularity {
   private guillotine: Set<string>
 
@@ -928,7 +941,7 @@ export class Singularity {
     for (const tick of cleaned.matchAll(/`([A-Za-z][A-Za-z0-9_-]{2,})`/g)) tickHits.set(tick[1].toLowerCase(), (tickHits.get(tick[1].toLowerCase()) ?? 0) + 1)
     // Invented names: a term repeated 3+ times that is not a common English word (voice-dictated names arrive lowercase).
     const hasEvidence = (word: string) =>
-      (subjectHits.get(word) ?? 0) >= 2 || (tickHits.get(word) ?? 0) >= 2 || pathStems.has(word) || ((counts.get(word) ?? 0) >= 3 && !COMMON_ENGLISH_WORDS.has(word))
+      (subjectHits.get(word) ?? 0) >= 2 || (tickHits.get(word) ?? 0) >= 2 || pathStems.has(word) || ((counts.get(word) ?? 0) >= 3 && !isCommonWord(word))
     const words = cleaned.toLowerCase().match(/[a-z][a-z0-9_-]{2,}/g) ?? []
     const minCount = text.length < 4000 ? 1 : 2
     for (const word of words) {

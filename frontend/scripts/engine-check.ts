@@ -248,6 +248,13 @@ const evidenceMap = sessionMapOf(new Singularity().process(evidenceText).compres
 check('topic evidence: filler words never name a topic', !/\b(always|built)\b/.test(evidenceMap), evidenceMap)
 check('topic evidence: capitalized, backticked and path subjects do', ['orchard', 'pearcache'].every((t) => evidenceMap.includes(t)), evidenceMap)
 check('topic evidence: a lowercase invented name repeated 3+ times beats more frequent filler', evidenceMap.includes('quillnote'), evidenceMap)
+const inflectedText = [
+  ...Array.from({ length: 60 }, (_, i) => `User: the platforms looked scared and the official quickly ran ${i}, and the platforms stayed scared.`),
+  ...Array.from({ length: 10 }, () => 'User: keep zephyrbase tidy and rerun zephyrbase with the zephyrbase notes.'),
+  'Assistant: ok, noted.',
+].join('\n')
+const inflectedMap = sessionMapOf(new Singularity().process(inflectedText).compressed).toLowerCase()
+check('topic evidence: inflected common words (platforms, scared, quickly) are not invented names', !/platforms|scared|official|quickly/.test(inflectedMap) && inflectedMap.includes('zephyrbase'), inflectedMap)
 const prefixText = Array.from({ length: 40 }, (_, i) => `User: open \`vanta\` and \`vanta\` then \`vantacore\` and \`vantacore\` in the repo, row ${i}, and run the vantacore pass again.`).join('\n') + '\nAssistant: ok.'
 const prefixMap = sessionMapOf(new Singularity().process(prefixText).compressed).toLowerCase()
 check('topic prefix: vanta is dropped next to vantacore', prefixMap.includes('vantacore') && !/\bvanta\b(?!core)/.test(prefixMap), prefixMap)
