@@ -2946,10 +2946,12 @@ export class Singularity {
       if (this.isCommitHash(match[1])) dropped.add(match[1].toLowerCase())
     }
 
-    // A push result `abc1234..def5678  feat/x -> feat/x` (git push's own shape; never a diff `index a..b` line) names the pushed head (the right side). The range is then blanked so the left side is never read as a log line.
+    // A push result `abc1234..def5678  feat/x -> feat/x` (git push's own shape; never a diff `index a..b` line) names the pushed head (the right side).
+    // git fetch / pull print the same shape into a remote-tracking ref (`main -> origin/main`): other work arriving, not a push.
+    // Either way the range is then blanked so the left side is never read as a log line.
     const pushed: string[] = []
-    const logSource = hashSource.replace(/\b([0-9a-f]{7,40})\.\.\.?([0-9a-f]{7,40})(?=[ \t]+\S+[ \t]*->[ \t]*\S)/gi, (_range, _from: string, to: string) => {
-      if (this.isCommitHash(to)) pushed.unshift(to.toLowerCase())
+    const logSource = hashSource.replace(/\b([0-9a-f]{7,40})\.\.\.?([0-9a-f]{7,40})(?=[ \t]+(\S+)[ \t]*->[ \t]*(\S+))/gi, (_range, _from: string, to: string, source: string, target: string) => {
+      if (this.isCommitHash(to) && !this.isFetchedRef(source, target)) pushed.unshift(to.toLowerCase())
       return ' '
     })
     const created = this.createdHashes(logSource)
@@ -2971,6 +2973,14 @@ export class Singularity {
     const labels = removed.map((hash) => `${hash} (dropped)`)
     const room = Math.max(1, 4 - labels.length)
     return [...ordered.slice(0, room), ...labels].slice(0, 4)
+  }
+
+  /** The target of a fetch / pull update line: FETCH_HEAD or a remote-tracking ref (`origin/main`, `upstream/feat/x`, `<remote>/<source>`). */
+  private isFetchedRef(source: string, target: string): boolean {
+    const ref = target.replace(/["'),.;:}\]]+$/, '')
+    if (ref === 'FETCH_HEAD' || /^(?:origin|upstream|refs\/remotes)\//.test(ref)) return true
+    const slash = ref.indexOf('/')
+    return slash > 0 && ref.slice(slash + 1) === source
   }
 
   private commitsBeforeReset(source: string): string[] {

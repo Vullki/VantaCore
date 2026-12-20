@@ -665,6 +665,14 @@ const diffOut = commitsOf(viaReader(bash('git commit -m fix', '[feat/x bbbb222] 
 check('push shape: a git diff "index a..b 100644" line is not a commit', diffOut === 'bbbb222', diffOut)
 const forced = commitsOf(viaReader(bash('git push -f', `To github.com:sam/tidal.git\n + abc1234...def5678 main -> main (forced update)`)))
 check('push shape: a forced update "a...b main -> main" lists the right side', forced.split(',')[0] === 'def5678' && !forced.includes('abc1234'), forced)
+// Final review (Task 8 minor): `git fetch` / `git pull` print the same range shape into a remote-tracking ref
+// (`a..b  main -> origin/main`): other people's work arriving, not this session's push.
+const fetched = commitsOf(viaReader(bash('git commit -m fix', '[feat/x bbbb222] fix'), bash('git fetch origin', 'From github.com:sam/tidal\n   abc1234..def5678  main       -> origin/main')))
+check('fetch shape: "a..b  main -> origin/main" lists neither side', fetched === 'bbbb222', fetched)
+const pulled = commitsOf(viaReader(bash('git commit -m fix', '[feat/x bbbb222] fix'), bash('git pull upstream feat/tide-cache', 'From github.com:harbor/tidal\n * branch            feat/tide-cache -> FETCH_HEAD\n   abc1234..def5678  feat/tide-cache -> upstream/feat/tide-cache\nUpdating abc1234..def5678\nFast-forward')))
+check('fetch shape: a pull of a slashed branch into upstream/… lists neither side', pulled === 'bbbb222', pulled)
+const pushedMain = commitsOf(viaReader(bash('git push origin main', 'To github.com:sam/tidal.git\n   abc1234..def5678  main -> main')))
+check('fetch shape: a push "a..b  main -> main" under "To <url>" still lists its right side', pushedMain.split(',')[0] === 'def5678' && !pushedMain.includes('abc1234'), pushedMain)
 const agentThenProse = commitsOf(toolTurns('exec: Agent review the diff\n{"ok":true,"tool":"Agent","summary":"Looks fine."}', 'I committed cccc333 earlier.'))
 check('R23: prose after an Agent part (blank line between) is not subagent output', !agentThenProse.includes('cccc333'), agentThenProse)
 
