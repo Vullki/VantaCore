@@ -919,6 +919,54 @@ for (const [input, value, want] of shellSecrets) {
   check(`shell characters: ${input} is masked whole`, got === want && !piece, `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}${piece ? `; "${piece}" leaked` : ''}`)
 }
 
+// A private key without its END marker (`head -2 key`, a cut paste) is masked with the key lines right after its
+// header; a closed block masks exactly as before (BEGIN to the first END after it). Every value is made up.
+const KEY_LINE_A = 'Hx4nPq8sVt2wYz6bCe0gJk3mRo7uXa1dFi5lNr9tQw2yEb6hKm8pSv4xZc0fGj3n'
+const KEY_LINE_B = 'Lm5qTr9vWx3zAc7eGh1kNp4sUy8bDf2jMo6rQt0wYa5cHi9lPs3uVx7zBe1gKn4q'
+const RSA_BEGIN = '-----BEGIN RSA PRIVATE KEY-----'
+const RSA_END = '-----END RSA PRIVATE KEY-----'
+const keyCases: Array<[string, string, string]> = [
+  ['an END-less header alone (head -2) loses its key line', `-----BEGIN OPENSSH PRIVATE KEY-----\n${KEY_LINE_A}`, '[redacted]'],
+  ['an END-less header loses every key line, then the text goes on', `${RSA_BEGIN}\n${KEY_LINE_A}\n${KEY_LINE_B}\nchmod 600 tidal_deploy`, '[redacted]\nchmod 600 tidal_deploy'],
+  ['an END-less header with CRLF lines', `${RSA_BEGIN}\r\n${KEY_LINE_A}\r\n${KEY_LINE_B}\r\n`, '[redacted]\r\n'],
+  ['an END-less header in JSON-escaped text', `{"summary":"${RSA_BEGIN}\\n${KEY_LINE_A}\\n${KEY_LINE_B}"}`, '{"summary":"[redacted]"}'],
+  ['an END-less header in a squashed line', `cat tidal_deploy ${RSA_BEGIN} ${KEY_LINE_A} ${KEY_LINE_B} chmod 600`, 'cat tidal_deploy [redacted] chmod 600'],
+  ['an END-less header in prose keeps the prose', `The file starts with ${RSA_BEGIN} and a body.`, 'The file starts with [redacted] and a body.'],
+  ['a key line glued to a path is not a key line', `k1.pem:${RSA_BEGIN}\ntidal/fixtures/keys/k2.pem:${RSA_BEGIN}`, 'k1.pem:[redacted]\ntidal/fixtures/keys/k2.pem:[redacted]'],
+  ['guard: a closed block is masked whole', `a ${RSA_BEGIN}\n${KEY_LINE_A}\n${RSA_END} b`, 'a [redacted] b'],
+  ['guard: two closed blocks are masked apart', `a ${RSA_BEGIN}\n${KEY_LINE_A}\n${RSA_END} b ${RSA_BEGIN}\n${KEY_LINE_B}\n${RSA_END} c`, 'a [redacted] b [redacted] c'],
+  ['guard: an END-less header before a closed block in one text pairs with its END, as before', `head:\n${RSA_BEGIN}\n${KEY_LINE_A}\nlater:\n${RSA_BEGIN}\n${KEY_LINE_B}\n${RSA_END}\ndone`, 'head:\n[redacted]\ndone'],
+]
+for (const [name, input, want] of keyCases) {
+  const got = redactSecrets(input)
+  check(`private key: ${name}`, got === want, `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
+}
+// Closed blocks mask exactly as the old single rule did, on seeded random texts whose every header has an END after it.
+const OLD_PRIVATE_KEY_RULE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g
+let keySeed = 11
+const keyRandom = (): number => (keySeed = (keySeed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+const keyParts = [RSA_BEGIN, RSA_END, '-----BEGIN OPENSSH PRIVATE KEY-----', '-----END OPENSSH PRIVATE KEY-----', '-----BEGIN PRIVATE KEY-----', '-----END PRIVATE KEY-----', KEY_LINE_A, KEY_LINE_B, 'tidal', 'quay 12', '\n', ' ', '\\n', 'TIDE_TOKEN=abc123']
+let keyCompared = 0
+let keyMismatch = ''
+for (let round = 0; round < 600; round += 1) {
+  const size = 3 + Math.floor(keyRandom() * 14)
+  const textParts: string[] = []
+  for (let index = 0; index < size; index += 1) textParts.push(keyParts[Math.floor(keyRandom() * keyParts.length)])
+  const sample = textParts.join(keyRandom() < 0.5 ? '\n' : ' ')
+  const lastHeader = Math.max(...[...sample.matchAll(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g)].map((found) => found.index ?? -1))
+  const lastFooter = Math.max(...[...sample.matchAll(/-----END [A-Z0-9 ]*PRIVATE KEY-----/g)].map((found) => found.index ?? -1))
+  if (!(lastFooter > lastHeader)) continue
+  keyCompared += 1
+  const want = redactSecrets(sample.replace(OLD_PRIVATE_KEY_RULE, '[redacted]'))
+  if (redactSecrets(sample) !== want && !keyMismatch) keyMismatch = JSON.stringify(sample)
+}
+check('private key: closed blocks mask as before (seeded texts, every header closed)', keyCompared >= 100 && !keyMismatch, keyMismatch ? `differs on ${keyMismatch}` : `only ${keyCompared} texts compared`)
+// Linear: thousands of END-less headers (grep output of key files) take well under 50 ms (best of three runs).
+const timeMs = (run: () => unknown): number => { const started = performance.now(); run(); return performance.now() - started }
+const unclosedHeaders = Array.from({ length: 8000 }, (_, index) => `tidal/fixtures/keys/k${index}.pem:${RSA_BEGIN}`).join('\n')
+const unclosedMs = Math.min(...[0, 1, 2].map(() => timeMs(() => redactSecrets(unclosedHeaders))))
+check('private key: 8,000 END-less headers in under 50 ms', unclosedMs < 50, `${unclosedMs.toFixed(0)} ms`)
+
 if (failures) {
   console.log(`\n${failures} check(s) failed`)
   process.exitCode = 1

@@ -7,6 +7,7 @@
  * secretSession() is a small session per secret shape (G4-G11), the shape in a command and in a memory note.
  * cutSession() is a small session per reader cut (G12-G16), a secret placed across the cut.
  * shellSecretSession() carries a password holding shell characters (G17-G18), which must still be masked whole.
+ * keyHeadSession() prints a private key without its END marker (G19-G20), with or without a whole key read later.
  * Every check prints PASS/FAIL with its id; any FAIL exits 1. Nothing here comes from a real session.
  */
 import { writeFileSync } from 'node:fs'
@@ -554,6 +555,44 @@ const SHELL_SECRET_CASES: ShellSecretCase[] = [
 
 export const shellSecretSession = (shell: ShellSecretCase): string => carrierSession('tidal-shell-0001', shell.carrier, shell.text, VAULT_NOTE_PATH)
 
+// ---------------------------------------------------------------------------------------------
+// The key-without-end sessions: `head -2` prints a private key's header and its first line, with no END
+// marker; one session also reads a whole key later. They are short (under 4,000 characters, where the engine
+// keeps the masked transcript itself), so every tool result line reaches the capsule; neither key line may.
+// All values are made up.
+// ---------------------------------------------------------------------------------------------
+
+const KEY_HEAD_LINE = 'Tq3VnR8wXk2LpZ6sYb4HcJ9mFd1GtW7eKa5NxU0yQi3rPo8vBl6zSe2hMj4gCu9n'
+const KEY_LATER_LINE = 'Wd5LmQ2xRt8vNb3kZp7cHs1gFy6jUe9aKo4rMi0wTb5nXl2qPv7sGh3zCd8fYj1u'
+
+export const keyHeadSession = (laterKey: boolean): string => {
+  const sid = 'tidal-key-head-0001'
+  const rows: string[] = []
+  const ask = (content: string): void => { rows.push(row({ type: 'user', sessionId: sid, message: { role: 'user', content } })) }
+  const say = (...content: Block[]): void => { rows.push(row({ type: 'assistant', sessionId: sid, message: { role: 'assistant', model: MODEL, content } })) }
+  const result = (id: string, content: string): void => { rows.push(row({ type: 'user', sessionId: sid, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] } })) }
+  const stations = (from: number, to: number): void => {
+    for (let index = from; index < to; index += 1) {
+      ask(`Read station ${index}.`)
+      say(text(`Station ${index} sits at ${100 + index} cm in tidal/data/station-${index}.csv, inside the band.`))
+    }
+  }
+  stations(0, 3)
+  ask('Show me the start of the deploy key.')
+  say(toolUse('key-head', 'Bash', { command: 'head -2 ~/.ssh/tidal_deploy', description: 'Show the key header' }))
+  result('key-head', `-----BEGIN OPENSSH PRIVATE KEY-----\n${KEY_HEAD_LINE}`)
+  say(text('The deploy key is an OpenSSH key.'))
+  stations(3, 5)
+  if (laterKey) {
+    ask('Check the backup key too.')
+    say(toolUse('key-later', 'Bash', { command: 'cat ~/.ssh/tidal_backup', description: 'Show the backup key' }))
+    result('key-later', `-----BEGIN OPENSSH PRIVATE KEY-----\n${KEY_LATER_LINE}\n-----END OPENSSH PRIVATE KEY-----`)
+    say(text('The backup key is an OpenSSH key as well.'))
+  }
+  stations(5, 7)
+  return rows.join('\n')
+}
+
 /** The fixture's own guard: the secret starts before the reader's cut and ends after it, in the text the reader cuts. */
 const straddlesCut = (cut: CutCase): boolean => {
   const carried = cut.carrier === 'note' ? cut.text.trim() : cut.text.replace(/\s+/g, ' ').trim()
@@ -831,6 +870,21 @@ for (const shell of SHELL_SECRET_CASES) {
     ...(inTranscript ? [`transcript holds "${inTranscript}"`] : []),
     ...missing.map((marker) => `carrier missing: ${marker}`),
   ].join('\n'))
+}
+
+// G19-G20: a private key printed without its END marker loses its key line, whether or not a whole key is read later.
+for (const [id, laterKey] of [['G19', true], ['G20', false]] as const) {
+  const keyTranscript = prepareInput(keyHeadSession(laterKey)).text
+  const keyCapsule = new Singularity().process(keyTranscript).compressed
+  save(`key-${id}-capsule.md`, keyCapsule)
+  const pieces = [KEY_HEAD_LINE, ...(laterKey ? [KEY_LATER_LINE] : [])].flatMap((line) => {
+    const inCapsule = secretPiece(keyCapsule, line)
+    const inTranscript = secretPiece(keyTranscript, line)
+    return [...(inCapsule ? [`capsule holds "${inCapsule}": ${firstLine(keyCapsule, inCapsule)}`] : []), ...(inTranscript ? [`transcript holds "${inTranscript}"`] : [])]
+  })
+  const name = laterKey ? 'a key without its END marker, then a whole key later' : 'a key without its END marker, alone'
+  const kept = holds(keyCapsule, 'head -2 ~/.ssh/tidal_deploy') && holds(keyCapsule, 'The deploy key is an OpenSSH key')
+  check(id, `${name}: no key line in the transcript or the capsule`, !pieces.length && kept, [...pieces, ...(kept ? [] : ['the command or the reply around it is missing'])].join('\n'))
 }
 
 if (failures) {
