@@ -7,7 +7,8 @@
  * secretSession() is a small session per secret shape (G4-G11), the shape in a command and in a memory note.
  * cutSession() is a small session per reader cut (G12-G16), a secret placed across the cut.
  * shellSecretSession() carries a password holding shell characters (G17-G18), which must still be masked whole.
- * keyHeadSession() prints a private key without its END marker (G19-G20), with or without a whole key read later.
+ * keyHeadSession() prints a private key without its END marker (G19-G20), with or without a whole key read later;
+ * with a numbered peek (`keyReadPeek()`), the Read tool prints it with line numbers (G21).
  * Every check prints PASS/FAIL with its id; any FAIL exits 1. Nothing here comes from a real session.
  */
 import { writeFileSync } from 'node:fs'
@@ -565,7 +566,25 @@ export const shellSecretSession = (shell: ShellSecretCase): string => carrierSes
 const KEY_HEAD_LINE = 'Tq3VnR8wXk2LpZ6sYb4HcJ9mFd1GtW7eKa5NxU0yQi3rPo8vBl6zSe2hMj4gCu9n'
 const KEY_LATER_LINE = 'Wd5LmQ2xRt8vNb3kZp7cHs1gFy6jUe9aKo4rMi0wTb5nXl2qPv7sGh3zCd8fYj1u'
 
-export const keyHeadSession = (laterKey: boolean): string => {
+/** The tool call that prints the start of the deploy key, and what it returns. */
+interface KeyPeek {
+  tool: string
+  input: Record<string, unknown>
+  result: string
+}
+const KEY_HEAD_PEEK: KeyPeek = {
+  tool: 'Bash',
+  input: { command: 'head -2 ~/.ssh/tidal_deploy', description: 'Show the key header' },
+  result: `-----BEGIN OPENSSH PRIVATE KEY-----\n${KEY_HEAD_LINE}`,
+}
+/** A Read with a line limit: each line comes back with its number, then a tab or an arrow. */
+const keyReadPeek = (separator: string): KeyPeek => ({
+  tool: 'Read',
+  input: { file_path: '/home/sam/.ssh/tidal_deploy', limit: 2 },
+  result: `     1${separator}-----BEGIN OPENSSH PRIVATE KEY-----\n     2${separator}${KEY_HEAD_LINE}`,
+})
+
+export const keyHeadSession = (laterKey: boolean, peek: KeyPeek = KEY_HEAD_PEEK): string => {
   const sid = 'tidal-key-head-0001'
   const rows: string[] = []
   const ask = (content: string): void => { rows.push(row({ type: 'user', sessionId: sid, message: { role: 'user', content } })) }
@@ -579,8 +598,8 @@ export const keyHeadSession = (laterKey: boolean): string => {
   }
   stations(0, 3)
   ask('Show me the start of the deploy key.')
-  say(toolUse('key-head', 'Bash', { command: 'head -2 ~/.ssh/tidal_deploy', description: 'Show the key header' }))
-  result('key-head', `-----BEGIN OPENSSH PRIVATE KEY-----\n${KEY_HEAD_LINE}`)
+  say(toolUse('key-head', peek.tool, peek.input))
+  result('key-head', peek.result)
   say(text('The deploy key is an OpenSSH key.'))
   stations(3, 5)
   if (laterKey) {
@@ -886,6 +905,24 @@ for (const [id, laterKey] of [['G19', true], ['G20', false]] as const) {
   const kept = holds(keyCapsule, 'head -2 ~/.ssh/tidal_deploy') && holds(keyCapsule, 'The deploy key is an OpenSSH key')
   check(id, `${name}: no key line in the transcript or the capsule`, !pieces.length && kept, [...pieces, ...(kept ? [] : ['the command or the reply around it is missing'])].join('\n'))
 }
+
+// G21: a key file read with a line limit comes back with line numbers (tab or arrow) and no END marker; no piece of
+// its key line may reach the transcript or the capsule.
+const readLeaks = (['\t', '→'] as const).flatMap((separator) => {
+  const format = separator === '\t' ? 'tab' : 'arrow'
+  const readTranscript = prepareInput(keyHeadSession(false, keyReadPeek(separator))).text
+  const readCapsule = new Singularity().process(readTranscript).compressed
+  save(`key-G21-${format}-capsule.md`, readCapsule)
+  const inCapsule = secretPiece(readCapsule, KEY_HEAD_LINE)
+  const inTranscript = secretPiece(readTranscript, KEY_HEAD_LINE)
+  const kept = holds(readCapsule, '.ssh/tidal_deploy') && holds(readCapsule, 'The deploy key is an OpenSSH key')
+  return [
+    ...(inCapsule ? [`${format}: capsule holds "${inCapsule}": ${firstLine(readCapsule, inCapsule)}`] : []),
+    ...(inTranscript ? [`${format}: transcript holds "${inTranscript}"`] : []),
+    ...(kept ? [] : [`${format}: the Read call or the reply around it is missing`]),
+  ]
+})
+check('G21', 'a key read with line numbers (tab and arrow): no key line in the transcript or the capsule', !readLeaks.length, readLeaks.join('\n'))
 
 if (failures) {
   console.log(`\n${failures} contract check(s) failed`)

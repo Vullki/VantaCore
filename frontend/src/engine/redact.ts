@@ -4,10 +4,11 @@
 
 // A private key: from its BEGIN header to the first END marker after it. A header with no END after it
 // (`head -2 key`, a cut paste) goes with the key lines right after it: 16+ base64 characters each, split by a real
-// or JSON-escaped line break, or squashed onto one line with spaces. One pass, so many END-less headers stay fast.
+// or JSON-escaped line break, or squashed onto one line with spaces. A line may start with its number, as `cat -n`
+// and the Read tool print it (`     2<tab>`, `     2→`). One pass, so many END-less headers stay fast.
 const KEY_HEADER = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g
 const KEY_FOOTER = /-----END [A-Z0-9 ]*PRIVATE KEY-----/g
-const KEY_LINE = /(?:[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*|[ \t]+)[A-Za-z0-9+/=]{16,}(?=$|[\s"'`\\,;)\]}])/y
+const KEY_LINE = /(?:[ \t]*(?:\r?\n|\\r\\n|\\n)[ \t]*(?:\d{1,7}(?:\t|\\t|→|\\u2192))?|[ \t]+)[A-Za-z0-9+/=]{16,}(?=$|[\s"'`\\,;)\]}])/y
 
 const maskPrivateKeys = (text: string): string => {
   if (!text.includes('PRIVATE KEY-----')) return text
