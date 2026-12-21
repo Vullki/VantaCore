@@ -4,27 +4,12 @@
 
 // Google, Slack, GitLab, Hugging Face, npm and PyPI tokens go whole.
 const PROVIDER_TOKEN_PATTERN = /\bAIza[0-9A-Za-z_-]{35,}|\bxox[abprs]-[\w-]{10,}|\bglpat-[\w-]{20,}|\bhf_[A-Za-z0-9]{30,}|\bnpm_[A-Za-z0-9]{36,}|\bpypi-[\w-]{50,}/g
-// A value that only names where the secret lives ($VAR, ${VAR}, $(cmd), process.env.X, import.meta.env.X) is not
-// the secret: it stays as written.
-const REFERENCE = String.raw`\$[{(A-Za-z_]|process\.env\.|import\.meta\.env\.`
-// A bare value ends at whitespace, a quote, a backslash and the shell's ; & | < > ( ) and backtick, so the rest of
-// the command still prints. A header value also ends at a comma.
-const HEADER_VALUE = String.raw`[^\s"'\x60,;\\&|<>()]`
-const ASSIGNED_VALUE = String.raw`[^\s"'\x60;\\&|<>()]`
 // An API-key or Authorization header (plain, quoted or JSON-escaped) keeps its name and any scheme word; Bearer is
 // masked earlier. With no scheme word the value needs a digit or one of _+/=- (or 24+ characters), so prose like
 // "Authorization: required" stays.
-const API_KEY_HEADER_PATTERN = new RegExp(
-  String.raw`\b((?:x-goog-|x-)?api[-_]?key|authorization)(\\?["']?[ \t]*:[ \t]*\\?["']?)(?!bearer\b|\[redacted\]|${REFERENCE})`
-  + String.raw`(?:((?:basic|token|digest|bot|apikey|negotiate|ntlm)[ \t]+)(?!${REFERENCE})${HEADER_VALUE}{6,}|(?=${HEADER_VALUE}*[\d_+/=-])${HEADER_VALUE}{8,}|${HEADER_VALUE}{24,})`,
-  'gi',
-)
+const API_KEY_HEADER_PATTERN = /\b((?:x-goog-|x-)?api[-_]?key|authorization)(\\?["']?[ \t]*:[ \t]*\\?["']?)(?!bearer\b|\[redacted\])(?:((?:basic|token|digest|bot|apikey|negotiate|ntlm)[ \t]+)[^\s"'`,;\\]{6,}|(?=[^\s"'`,;\\]*[\d_+/=-])[^\s"'`,;\\]{8,}|[^\s"'`,;\\]{24,})/gi
 // A TOKEN / SECRET / PASSWORD / API_KEY assignment (`PGPASSWORD=…`, `$env:FEED_TOKEN = "…"`) keeps its name.
-const SECRET_ASSIGNMENT_PATTERN = new RegExp(
-  String.raw`\b([A-Z0-9_]*(?:TOKEN|SECRET|SECRET_KEY|SECRET_ACCESS_KEY|PRIVATE_KEY|PASSWORD|PASSWD|API_KEY|APIKEY))([ \t]*=[ \t]*(?=["'])|=)`
-  + String.raw`(?!\[redacted\]|["']?(?:${REFERENCE}))(?:"[^"\n]*"|'[^'\n]*'|${ASSIGNED_VALUE}+)`,
-  'g',
-)
+const SECRET_ASSIGNMENT_PATTERN = /\b([A-Z0-9_]*(?:TOKEN|SECRET|SECRET_KEY|SECRET_ACCESS_KEY|PRIVATE_KEY|PASSWORD|PASSWD|API_KEY|APIKEY))([ \t]*=[ \t]*(?=["'])|=)(?!\[redacted\])(?:"[^"\n]*"|'[^'\n]*'|[^\s"'\\]+)/g
 
 /** Masks private keys, JWTs, Bearer values, provider tokens, API-key headers and secret assignments. Same input, same output. */
 export const redactSecrets = (text: string): string => text

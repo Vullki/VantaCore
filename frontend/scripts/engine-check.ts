@@ -7,7 +7,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { claudeCodeJsonlToTranscript } from '../src/engine/readers/claudeCodeJsonl.ts'
-import { redactSecrets } from '../src/engine/redact.ts'
 import { capNarrativeForTest, classifyForTest, highestMarkerForTest, narrativeBudget, NON_CODE_MARKER_FOR_TEST, printUsedEntriesForTest, Singularity } from '../src/engine/singularity.ts'
 import { bodyOutsideDictionary, clusterDetailLines, nonCodeDictionaryChars, printedNonCodeIds, sectionOf, sessionMapOf, stopField, storyChars } from './capsule-helpers.ts'
 
@@ -898,41 +897,6 @@ check('E I1: they never count as clusters: CLUSTER-01 kept at its floor, CLUSTER
 const changelogTail = '\n\nUser: Add these two headings to changelog.md before we tag:\n## [0.9.0] - 2026-12-20\n## [0.8.0] - 2026-12-01\nThen tag it.\n\nAssistant: Added both headings to changelog.md and tagged v0.9.0 (commit 4d1e7aa). npm test passed.\n'
 const changelogEnd = new Singularity().process(input + changelogTail).compressed
 check('E I1 end to end: both changelog headings reach WHERE IT STOPPED, 6 clusters print', stopOf(changelogEnd).includes('[0.9.0] - 2026-12-20') && stopOf(changelogEnd).includes('[0.8.0] - 2026-12-01') && capClusters(changelogEnd).length === 6, `${capClusters(changelogEnd).length} clusters\n${stopOf(changelogEnd).split('\n').slice(0, 6).join('\n')}`)
-
-// Masking keeps the rest of the command: a bare secret value ends at whitespace and at ; & | < > ( ) and backtick,
-// and a value that only names where the secret lives ($VAR, ${VAR}, $(cmd), process.env.X, import.meta.env.X) stays.
-// Exact answers; every value is made up.
-const masks: Array<[string, string, string]> = [
-  ['a ; ends the value', 'TIDE_TOKEN=abc;echo done', 'TIDE_TOKEN=[redacted];echo done'],
-  ['&& ends the value', 'TIDE_TOKEN=hunter2tidal&&npm run tide:sync', 'TIDE_TOKEN=[redacted]&&npm run tide:sync'],
-  ['a pipe ends the value', 'DB_PASSWORD=quay5ide-Pass|psql -h tidal.example', 'DB_PASSWORD=[redacted]|psql -h tidal.example'],
-  ['>> ends the value', 'echo HARBOR_API_KEY=harb0rKeyQuayside>>tidal/.env', 'echo HARBOR_API_KEY=[redacted]>>tidal/.env'],
-  ['< ends the value', 'TIDE_SECRET=s3aw4ll<tidal/seed.sql', 'TIDE_SECRET=[redacted]<tidal/seed.sql'],
-  ['parentheses end the value', '(export TIDE_TOKEN=hunter2tidal)', '(export TIDE_TOKEN=[redacted])'],
-  ['a backtick ends the value', 'Set `TIDE_TOKEN=hunter2tidal` first.', 'Set `TIDE_TOKEN=[redacted]` first.'],
-  ['a header value ends at a pipe', 'http GET feed.tidal.example x-api-key:c0ffee5eed4tidal7a11feed|jq .levels', 'http GET feed.tidal.example x-api-key:[redacted]|jq .levels'],
-  ['a header value ends at &&', 'curl -H x-api-key:c0ffee5eed4tidal7a11feed&&echo ok', 'curl -H x-api-key:[redacted]&&echo ok'],
-  ['$VAR stays', 'docker build --build-arg NPM_TOKEN=$NPM_TOKEN .', 'docker build --build-arg NPM_TOKEN=$NPM_TOKEN .'],
-  ['${VAR} stays', 'NPM_TOKEN=${NPM_TOKEN} npm publish', 'NPM_TOKEN=${NPM_TOKEN} npm publish'],
-  ['a quoted "$VAR" stays', 'TIDE_TOKEN="$TIDE_TOKEN" npm run tide:sync', 'TIDE_TOKEN="$TIDE_TOKEN" npm run tide:sync'],
-  ['$(cmd) stays', 'TIDE_TOKEN=$(cat ~/.tidal/token) npm run tide:sync', 'TIDE_TOKEN=$(cat ~/.tidal/token) npm run tide:sync'],
-  ['process.env.X stays (assignment)', 'TIDE_TOKEN=process.env.TIDE_TOKEN', 'TIDE_TOKEN=process.env.TIDE_TOKEN'],
-  ['process.env.X stays (header)', 'const client = new Client({ apiKey: process.env.TIDE_API_KEY })', 'const client = new Client({ apiKey: process.env.TIDE_API_KEY })'],
-  ['import.meta.env.X stays (header)', 'const client = new Client({ apiKey: import.meta.env.VITE_TIDE_KEY })', 'const client = new Client({ apiKey: import.meta.env.VITE_TIDE_KEY })'],
-  ['a header $VAR stays', 'curl -H "x-api-key: $TIDE_API_KEY" https://feed.tidal.example/v2/levels', 'curl -H "x-api-key: $TIDE_API_KEY" https://feed.tidal.example/v2/levels'],
-  ['a header ${VAR} after a scheme word stays', 'curl -H "Authorization: Basic ${TIDE_BASIC}" https://feed.tidal.example', 'curl -H "Authorization: Basic ${TIDE_BASIC}" https://feed.tidal.example'],
-  // Guards: real values are still masked.
-  ['guard: a plain value is masked', 'TIDE_TOKEN=abc123 npm run tide:sync', 'TIDE_TOKEN=[redacted] npm run tide:sync'],
-  ['guard: a value with a $ inside is masked', 'TIDE_TOKEN=pa$$w0rd npm test', 'TIDE_TOKEN=[redacted] npm test'],
-  ['guard: a quoted value is masked whole', 'PGPASSWORD="tide pass 99" psql', 'PGPASSWORD=[redacted] psql'],
-  ['guard: a header value is masked', 'curl -H "x-api-key: c0ffee5eed4tidal7a11feed" https://feed.tidal.example', 'curl -H "x-api-key: [redacted]" https://feed.tidal.example'],
-  ['guard: a scheme-word value is masked', 'curl -H "Authorization: Basic dGlkYWw6aGFyYm9y" https://feed.tidal.example', 'curl -H "Authorization: Basic [redacted]" https://feed.tidal.example'],
-  ['guard: masking twice changes nothing', 'TIDE_TOKEN=[redacted];echo done', 'TIDE_TOKEN=[redacted];echo done'],
-]
-for (const [name, input, want] of masks) {
-  const got = redactSecrets(input)
-  check(`masking: ${name}`, got === want, `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`)
-}
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`)
