@@ -10,7 +10,7 @@
 
 ### Fixed
 - **Rules saved in memory files reach the capsule.** Memory-file and `CLAUDE.md` writes are kept (each capped, secrets still redacted), so "Never deploy on Fridays" or "Always run the check before every commit" now appear under DO NOT REPEAT.
-- **More secret shapes are redacted.** Google, Slack, GitLab, Hugging Face, npm and PyPI tokens, API-key headers and upper-case TOKEN/SECRET/PASSWORD/API_KEY assignments are masked before the reader shortens any line, now that commands and memory notes are kept.
+- **More secret shapes are redacted.** Google, Slack, GitLab, Hugging Face, npm and PyPI tokens, API-key headers and upper-case TOKEN/SECRET/PASSWORD/API_KEY assignments are masked before the reader shortens any line, now that commands and memory notes are kept. A private key is masked even when its end line is missing.
 - **Imperative rules are found** ("Never push without my word", "Do not rename ..."). A descriptive "don't touch X" is not mistaken for a rule.
 - **Insight blocks are gone.** In a Claude Code session, a closed "Insight" box no longer appears in the capsule. A box split by a blank line, or longer than 12 lines, loses only its header.
 - **Tool calls name what they touched.** The one-line `exec:` entries show the real command or file, not a bare tool label.
@@ -48,7 +48,7 @@
 - The decisions and rules sections can be empty when a session never states them in prose.
 - The compressed detail streams drop small words and can read terse.
 - For a `.jsonl`, the headline "before" figure is the read transcript, not the raw file.
-- Secret masking covers the token shapes, headers and upper-case assignments above. A lower-case `password=`, a YAML or JSON `token:` value, a `--password` flag, a value written with spaces around `=`, an `?api_key=` query value and newer formats (`xapp-`, GitLab's dotted suffix) are not masked.
+- Secret masking covers the token shapes, headers and upper-case assignments above. A lower-case `password=`, a YAML or JSON `token:` value, a `--password` flag, a value written with spaces around `=`, an `?api_key=` query value and newer formats (`xapp-`, GitLab's dotted suffix) are not masked. A private key cut before its end line can still show a short last line, or the body of an old-style encrypted key.
 
 ---
 
