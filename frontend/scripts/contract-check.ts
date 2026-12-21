@@ -5,6 +5,7 @@
  * prepareInput and the engine. contractSession() holds one trap per contract row, placed on the
  * timeline where the engine is weakest; denseSession() is a mid-size session packed with evidence;
  * secretSession() is a small session per secret shape (G4-G11), the shape in a command and in a memory note.
+ * cutSession() is a small session per reader cut (G12-G16), a secret placed across the cut.
  * Every check prints PASS/FAIL with its id; any FAIL exits 1. Nothing here comes from a real session.
  */
 import { writeFileSync } from 'node:fs'
@@ -406,6 +407,127 @@ export const secretSession = (family: SecretFamily): string => {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The cut sessions: one small session per reader cut, with a secret placed across it (a command is
+// cut at 140 characters, a memory note at 1500, a tool result summary at 200). A cut token is shorter
+// than its pattern, so masking after the cut lets most of it through. All values are made up.
+// ---------------------------------------------------------------------------------------------
+
+/** The reader's cut points (claudeCodeJsonl.ts: TARGET_CHARS, MEMORY_CHARS, SUMMARY_CHARS). */
+const CUT_AT = { command: 140, note: 1500, report: 200 } as const
+
+interface CutCase {
+  id: string
+  name: string
+  /** Where the secret sits: a Bash command, a memory note, or a subagent's report (a tool result). */
+  carrier: keyof typeof CUT_AT
+  text: string
+  /** Secrets (a key body line by line) no 8-character piece of which may reach the transcript or the capsule. */
+  secrets: string[]
+  /** Text of the carrier line that must still print (after the secret too, where the line goes on). */
+  markers: string[]
+}
+
+const CUT_GOOGLE_KEY = 'AIzaSyQ7hRb0rGeoKmN4tR8vW2xZ5lP9qT3uY6eD'
+const CUT_NPM_TOKEN = 'npm_Qy7rTb2kHw9mZp4vXc6nLd8sFj3gRt5aUe1o'
+const CUT_HF_TOKEN = 'hf_Rt7Wp2Kx9Lm4Vb6Zc8Nd3Fg5Hj1SaQy4Tu6Io'
+/** A Google key whose tail after the dash is hex: a cut piece of it reads as a commit hash. */
+const CUT_HEX_KEY = 'AIzaSyC-3f9a7c1e5b2d8f4a6c0e9b7d5f3a1c8e2b4'
+const CUT_PEM_BODY = [
+  'Tq7RbW2kXh9mZp4vNc6yLd8sFj3gQt5aUe1oKr0iPw7nMb2xVz9cHy4lSd6fGj8tRq3',
+  'Wm5aEo1uIk7yTr2bNv9cXz4qLp6sDf8gHj0kAe3wQs5rZx7tYu1iOp9mBn2vCx4lKj6',
+]
+const CUT_NOTE_PATH = 'C:\\Users\\sam\\.claude\\projects\\C--Users-sam-tidal\\memory\\reference-feeds.md'
+
+/** A feed reference note whose last line, a rule, carries the token across the 1500-character cut. */
+const cutNote = (): string => {
+  const lines = ['Quayside feed reference for the tidal sandbox.']
+  for (let index = 0; index < 15; index += 1) lines.push(`- Station ${index} feed: tidal/feeds/station-${index}.json, refreshed every ${5 + (index % 7)} minutes.`)
+  const rule = '- Always call the Hugging Face mirror with the token '
+  // A filler line sized so the cut keeps all but the last 8 characters of the token.
+  const room = CUT_AT.note - (CUT_HF_TOKEN.length - 8) - rule.length - lines.join('\n').length - 2
+  const words = ['quiet', 'slack', 'water', 'at', 'the', 'north', 'quay', 'after', 'dusk']
+  let filler = '- Berth notes:'
+  for (let index = 0; filler.length < room; index += 1) filler += ` ${words[index % words.length]}`
+  lines.push(`${filler.slice(0, room - 1)}.`, `${rule}${CUT_HF_TOKEN} on every pull.`)
+  return lines.join('\n')
+}
+
+const CUT_CASES: CutCase[] = [
+  {
+    id: 'G12', name: 'a Google key across the 140-character command cut', carrier: 'command',
+    text: `curl -s "https://maps.tidal.example/maps/api/geocode/json?address=12+Harbor+Quay,+Tidal+Point&language=en&key=${CUT_GOOGLE_KEY}"`,
+    secrets: [CUT_GOOGLE_KEY],
+    markers: ['maps.tidal.example/maps/api/geocode', 'address=12+Harbor+Quay'],
+  },
+  {
+    id: 'G13', name: 'an npm token across the 140-character command cut', carrier: 'command',
+    text: `npm --prefix tidal/packages/tide-feed-client config set --location project //registry.npmjs.org/:_authToken ${CUT_NPM_TOKEN} && npm publish`,
+    secrets: [CUT_NPM_TOKEN],
+    markers: ['tide-feed-client config set', '&& npm publish'],
+  },
+  {
+    id: 'G14', name: 'a Hugging Face token across the 1500-character memory-note cut', carrier: 'note',
+    text: cutNote(),
+    secrets: [CUT_HF_TOKEN],
+    markers: [NOTE_MARKER, 'Always call the Hugging Face mirror', 'on every pull'],
+  },
+  {
+    id: 'G15', name: 'a Google key across the 200-character tool-result cut (a subagent report)', carrier: 'report',
+    text: `Wired the geocoder for the quay lookups and ran the tidal geo suite, 14 of 14 tests passed on Windows and Linux. Committed 4b7e2d1 on feat/geo-feed and pushed it with the demo key ${CUT_HEX_KEY} baked into the env file, so rotate it after the demo.`,
+    secrets: [CUT_HEX_KEY],
+    markers: ['4b7e2d1'],
+  },
+  {
+    id: 'G16', name: 'a private key block across the 140-character command cut', carrier: 'command',
+    text: `cat > ~/.ssh/tidal_deploy <<'EOF'\n-----BEGIN OPENSSH PRIVATE KEY-----\n${CUT_PEM_BODY.join('\n')}\n-----END OPENSSH PRIVATE KEY-----\nEOF\nchmod 600 ~/.ssh/tidal_deploy && ssh-add ~/.ssh/tidal_deploy`,
+    secrets: CUT_PEM_BODY,
+    markers: ['cat > ~/.ssh/tidal_deploy', 'ssh-add ~/.ssh/tidal_deploy'],
+  },
+]
+
+export const cutSession = (cut: CutCase): string => {
+  const sid = 'tidal-cuts-0001'
+  const rows: string[] = []
+  const ask = (content: string): void => { rows.push(row({ type: 'user', sessionId: sid, message: { role: 'user', content } })) }
+  const say = (...content: Block[]): void => { rows.push(row({ type: 'assistant', sessionId: sid, message: { role: 'assistant', model: MODEL, content } })) }
+  const result = (id: string, content: string): void => { rows.push(row({ type: 'user', sessionId: sid, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] } })) }
+  const stations = (from: number, to: number): void => {
+    for (let index = from; index < to; index += 1) {
+      ask(`Read station ${index}.`)
+      say(text(`Station ${index} sits at ${100 + index} cm in tidal/data/station-${index}.csv, inside the band.`))
+    }
+  }
+  stations(0, 30)
+  if (cut.carrier === 'command') {
+    ask('Run the next step.')
+    say(toolUse('cut-cmd', 'Bash', { command: cut.text, description: 'Run the next step' }))
+    result('cut-cmd', 'done')
+    say(text('Done.'))
+  } else if (cut.carrier === 'note') {
+    ask('Keep the feed reference in memory.')
+    say(toolUse('cut-note', 'Write', { file_path: CUT_NOTE_PATH, content: cut.text }))
+    result('cut-note', `File created successfully at: ${CUT_NOTE_PATH}`)
+    say(text('Stored.'))
+  } else {
+    ask('Have an agent wire the geocoder.')
+    say(toolUse('cut-agent', 'Agent', { description: 'Wire the geocoder', prompt: 'Wire the geocoder for the quay lookups.' }))
+    result('cut-agent', cut.text)
+    say(text('The agent is done.'))
+  }
+  stations(30, 40)
+  return rows.join('\n')
+}
+
+/** The fixture's own guard: the secret starts before the reader's cut and ends after it, in the text the reader cuts. */
+const straddlesCut = (cut: CutCase): boolean => {
+  const carried = cut.carrier === 'note' ? cut.text.trim() : cut.text.replace(/\s+/g, ' ').trim()
+  const first = carried.indexOf(cut.secrets[0])
+  const last = cut.secrets[cut.secrets.length - 1]
+  const end = carried.indexOf(last) + last.length
+  return first >= 0 && first < CUT_AT[cut.carrier] && end > CUT_AT[cut.carrier]
+}
+
+// ---------------------------------------------------------------------------------------------
 // Capsule readers for the checks.
 // ---------------------------------------------------------------------------------------------
 
@@ -625,6 +747,35 @@ for (const family of SECRET_FAMILIES) {
   const junk = JUNK_NUMBER_LINE.exec(secretCapsule)?.[0]
   check(family.id, `${family.name}: masked in a command and in a memory note, carrier lines kept`, !leaked.length && !missing.length && !junk, [
     ...leaked.map((secret) => `leaked: ${firstLine(secretCapsule, secret)}`),
+    ...missing.map((marker) => `carrier missing: ${marker}`),
+    ...(junk ? [`junk number line from a token: ${junk}`] : []),
+  ].join('\n'))
+}
+
+// G12-G16: a secret across one of the reader's cuts is masked before the cut. No 8-character piece of it
+// reaches the transcript or the capsule, the carrier line still prints, and no piece becomes a number line.
+/** The first 8-character piece of the secret found in the text (case ignored), or ''. */
+const secretPiece = (haystack: string, secret: string): string => {
+  const flat = loose(haystack)
+  for (let at = 0; at + 8 <= secret.length; at += 1) {
+    const piece = secret.slice(at, at + 8)
+    if (flat.includes(loose(piece))) return piece
+  }
+  return ''
+}
+for (const cut of CUT_CASES) {
+  const cutTranscript = prepareInput(cutSession(cut)).text
+  const cutCapsule = new Singularity().process(cutTranscript).compressed
+  save(`cuts-${cut.id}-capsule.md`, cutCapsule)
+  const straddles = straddlesCut(cut)
+  const inCapsule = cut.secrets.map((secret) => secretPiece(cutCapsule, secret)).filter(Boolean)
+  const inTranscript = cut.secrets.map((secret) => secretPiece(cutTranscript, secret)).filter(Boolean)
+  const missing = cut.markers.filter((marker) => !holds(cutCapsule, marker))
+  const junk = JUNK_NUMBER_LINE.exec(cutCapsule)?.[0]
+  check(cut.id, `${cut.name}: masked before the cut, carrier line kept`, straddles && !inCapsule.length && !inTranscript.length && !missing.length && !junk, [
+    ...(straddles ? [] : [`fixture: the secret does not straddle the ${CUT_AT[cut.carrier]}-character cut`]),
+    ...inCapsule.map((piece) => `capsule holds "${piece}": ${firstLine(cutCapsule, piece)}`),
+    ...inTranscript.map((piece) => `transcript holds "${piece}"`),
     ...missing.map((marker) => `carrier missing: ${marker}`),
     ...(junk ? [`junk number line from a token: ${junk}`] : []),
   ].join('\n'))

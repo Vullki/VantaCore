@@ -1,5 +1,8 @@
 // Reads a Claude Code session (~/.claude/projects/<slug>/<id>.jsonl) and writes the
 // plain "User:" / "Assistant:" transcript the engine understands. Line by line, never throws.
+// Every string is masked (redactSecrets) before any line is shortened, so a cut can never leave part of a secret.
+
+import { redactSecrets } from '../redact.ts'
 
 export interface ClaudeCodeStats {
   userTurns: number
@@ -80,7 +83,7 @@ const squash = (text: string, limit: number): string => {
 const screenshots = (count: number): string => `[${count} screenshot${count === 1 ? '' : 's'}]`
 
 const humanText = (content: unknown): { text: string; images: number } => {
-  if (typeof content === 'string') return { text: content.replace(REMINDER, '').trim(), images: 0 }
+  if (typeof content === 'string') return { text: redactSecrets(content.replace(REMINDER, '')).trim(), images: 0 }
   const texts: string[] = []
   let images = 0
   if (Array.isArray(content)) {
@@ -90,7 +93,7 @@ const humanText = (content: unknown): { text: string; images: number } => {
       else if (block.type === 'image') images += 1
     }
   }
-  return { text: texts.join('\n').replace(REMINDER, '').trim(), images }
+  return { text: redactSecrets(texts.join('\n').replace(REMINDER, '')).trim(), images }
 }
 
 const withImages = (text: string, images: number): string => (images ? (text ? `${text}\n` : '') + screenshots(images) : text)
@@ -99,7 +102,7 @@ const toolTarget = (input: unknown): string => {
   if (!isObject(input)) return ''
   for (const key of TARGET_KEYS) {
     const value = input[key]
-    if (typeof value === 'string' && value.trim()) return squash(value, TARGET_CHARS)
+    if (typeof value === 'string' && value.trim()) return squash(redactSecrets(value), TARGET_CHARS)
   }
   return ''
 }
@@ -111,7 +114,7 @@ export const isMemoryFile = (path: string): boolean => {
 
 // What an agent writes into a memory file: the saved text, minus YAML frontmatter, with the note's description as the first line.
 const memoryBody = (raw: string): string => {
-  let text = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
+  let text = redactSecrets(raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'))
   let description = ''
   const front = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text)
   if (front) {
@@ -167,8 +170,9 @@ const resultSummary = (block: Json, toolName = 'tool'): string => {
       else if (item.type === 'text' && typeof item.text === 'string') parts.push(item.text)
     }
   }
-  const summary = squash(parts.join(' '), SUMMARY_CHARS)
-  const text = summary + gitEvidence(parts.join('\n'), summary, toolName)
+  const full = redactSecrets(parts.join('\n'))
+  const summary = squash(full, SUMMARY_CHARS)
+  const text = summary + gitEvidence(full, summary, toolName)
   return images ? `${screenshots(images)} ${text}`.trim() : text
 }
 
@@ -216,7 +220,7 @@ export const claudeCodeJsonlToTranscript = (text: string): { transcript: string;
       for (const block of content) {
         if (!isObject(block)) continue
         if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
-          const prose = block.text.replace(INSIGHT, '').replace(INSIGHT_HEADER, '').trim()
+          const prose = redactSecrets(block.text.replace(INSIGHT, '').replace(INSIGHT_HEADER, '')).trim()
           if (prose) turn('assistant').push({ text: prose })
         } else if (block.type === 'tool_use') {
           const name = typeof block.name === 'string' ? block.name : 'tool'
