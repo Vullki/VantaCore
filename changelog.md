@@ -10,9 +10,9 @@
 
 ### Fixed
 - **Rules saved in memory files reach the capsule.** Memory-file and `CLAUDE.md` writes are kept (each capped, secrets still redacted), so "Never deploy on Fridays" or "Always run the check before every commit" now appear under DO NOT REPEAT.
-- **More secret shapes are redacted.** Google, Slack, GitLab, Hugging Face, npm and PyPI tokens, API-key headers and TOKEN/SECRET/PASSWORD/API_KEY assignments are masked before anything reaches the capsule, now that commands and memory notes are kept.
+- **More secret shapes are redacted.** Google, Slack, GitLab, Hugging Face, npm and PyPI tokens, API-key headers and upper-case TOKEN/SECRET/PASSWORD/API_KEY assignments are masked before the reader shortens any line, now that commands and memory notes are kept. The rest of a command still prints.
 - **Imperative rules are found** ("Never push without my word", "Do not rename ..."). A descriptive "don't touch X" is not mistaken for a rule.
-- **Insight blocks are gone.** The decorative "Insight" boxes some sessions print no longer appear anywhere in the capsule.
+- **Insight blocks are gone.** A closed "Insight" box no longer appears in the capsule. A box split by a blank line, or longer than 12 lines, loses only its header.
 - **Tool calls name what they touched.** The one-line `exec:` entries show the real command or file, not a bare tool label.
 - **Paths stay whole.** Windows paths, dotted folders (`.git`, `app.v2`) and long paths with many segments are no longer chopped or stripped of letters, including paths inside JSON-escaped summaries.
 - **Negations survive.** "isn't", "doesn't", "ISN'T" keep their "not"; "never push without approval" keeps its "without". A line like "the importer is not merged" no longer reads as merged.
@@ -32,11 +32,11 @@
 - Service worker cache renamed `vantacore-v4.9.1`. Header and footer label stays V4.9.
 
 ### Measured
-- Private 1.6 million character benchmark: 96.28% compression, so the published 96.2% floor holds. All code blocks protected.
-- 25 real Claude Code sessions (200 K to 1 M characters after reading): 143 printed topic clusters, 0 empty, 0 crashes, slowest 303 ms. On the 19 sessions both versions read, 4.9.1 is faster on every one (slowest 616 ms to 193 ms on the same file). 4.9.0 left 6 empty clusters in 4 of those 19.
+- Private 1.6 million character benchmark: 96.27% compression, so the published 96.2% floor holds. All code blocks protected.
+- 25 real Claude Code sessions (200 K to 1 M characters after reading): 143 printed topic clusters, 0 empty, 0 crashes, slowest 295 ms. On the 19 sessions both versions read, 4.9.1 is faster on every one (slowest 616 ms to 186 ms on the same file). 4.9.0 left 6 empty clusters in 4 of those 19.
 - The same long real session scored in the 4.9.0 entry: automatic score 20 of 43 (4.9.0: 21), one fact lower. Gained: a standing rule, a launch item and a how-to. Lost: one line that matched only through a file name, one platform-stats line (two facts) and one incidental mention.
 - A second real long session, scored against an answer key written before the test: 13 of 16 facts (4.9.0: 4).
-- `npm run contract:check`: 45 checks on two synthetic sessions (a long one and a dense one) and eight small ones for secret shapes, with a trap per fixed item, all passing; the rest are pinned by `npm run engine:check`.
+- `npm run contract:check`: 50 checks on two synthetic sessions (a long one and a dense one), eight small ones for secret shapes and five that place a secret across one of the reader's cuts, with a trap per fixed item, all passing; the rest are pinned by `npm run engine:check`.
 
 ### Known limits
 - OPEN LOOPS / NEXT ACTIONS lists what "pending" and "next likely step" did not already show, so in long sessions it can hold older leftovers while the newest open items sit under pending.
@@ -48,6 +48,7 @@
 - The decisions and rules sections can be empty when a session never states them in prose.
 - The compressed detail streams drop small words and can read terse.
 - For a `.jsonl`, the headline "before" figure is the read transcript, not the raw file.
+- Secret masking covers the token shapes, headers and upper-case assignments above. A lower-case `password=`, a YAML or JSON `token:` value, a `--password` flag, an `?api_key=` query value and newer formats (`xapp-`, GitLab's dotted suffix) are not masked.
 
 ---
 
