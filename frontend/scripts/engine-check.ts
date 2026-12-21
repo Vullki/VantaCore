@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { claudeCodeJsonlToTranscript } from '../src/engine/readers/claudeCodeJsonl.ts'
+import { redactSecrets } from '../src/engine/redact.ts'
 import { capNarrativeForTest, classifyForTest, highestMarkerForTest, narrativeBudget, NON_CODE_MARKER_FOR_TEST, printUsedEntriesForTest, Singularity } from '../src/engine/singularity.ts'
 import { bodyOutsideDictionary, clusterDetailLines, nonCodeDictionaryChars, printedNonCodeIds, sectionOf, sessionMapOf, stopField, storyChars } from './capsule-helpers.ts'
 
@@ -897,6 +898,26 @@ check('E I1: they never count as clusters: CLUSTER-01 kept at its floor, CLUSTER
 const changelogTail = '\n\nUser: Add these two headings to changelog.md before we tag:\n## [0.9.0] - 2026-12-20\n## [0.8.0] - 2026-12-01\nThen tag it.\n\nAssistant: Added both headings to changelog.md and tagged v0.9.0 (commit 4d1e7aa). npm test passed.\n'
 const changelogEnd = new Singularity().process(input + changelogTail).compressed
 check('E I1 end to end: both changelog headings reach WHERE IT STOPPED, 6 clusters print', stopOf(changelogEnd).includes('[0.9.0] - 2026-12-20') && stopOf(changelogEnd).includes('[0.8.0] - 2026-12-01') && capClusters(changelogEnd).length === 6, `${capClusters(changelogEnd).length} clusters\n${stopOf(changelogEnd).split('\n').slice(0, 6).join('\n')}`)
+
+// A secret holding shell characters (; & | < > ( ) and backtick are common in real passwords) is masked whole.
+// Over-masking the rest of a command is accepted; a leaked tail is not. Exact answers; every value is made up.
+const shellSecrets: Array<[string, string, string]> = [
+  ['DB_PASSWORD=Pa55&word', 'Pa55&word', 'DB_PASSWORD=[redacted]'],
+  ['API_KEY=k3y|w1th|p1pes', 'k3y|w1th|p1pes', 'API_KEY=[redacted]'],
+  ['SMTP_PASSWORD=q9<Rt>2z', 'q9<Rt>2z', 'SMTP_PASSWORD=[redacted]'],
+  ['x-api-key: abc(def)ghi12345', 'abc(def)ghi12345', 'x-api-key: [redacted]'],
+  ['Authorization: Basic dGlk(YWw6aGFyYm9y', 'dGlk(YWw6aGFyYm9y', 'Authorization: Basic [redacted]'],
+]
+/** The first 4-character piece of the value found in the text, or ''. */
+const valuePiece = (text: string, value: string): string => {
+  for (let at = 0; at + 4 <= value.length; at += 1) if (text.includes(value.slice(at, at + 4))) return value.slice(at, at + 4)
+  return ''
+}
+for (const [input, value, want] of shellSecrets) {
+  const got = redactSecrets(input)
+  const piece = valuePiece(got, value)
+  check(`shell characters: ${input} is masked whole`, got === want && !piece, `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}${piece ? `; "${piece}" leaked` : ''}`)
+}
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`)

@@ -6,6 +6,7 @@
  * timeline where the engine is weakest; denseSession() is a mid-size session packed with evidence;
  * secretSession() is a small session per secret shape (G4-G11), the shape in a command and in a memory note.
  * cutSession() is a small session per reader cut (G12-G16), a secret placed across the cut.
+ * shellSecretSession() carries a password holding shell characters (G17-G18), which must still be masked whole.
  * Every check prints PASS/FAIL with its id; any FAIL exits 1. Nothing here comes from a real session.
  */
 import { writeFileSync } from 'node:fs'
@@ -485,8 +486,8 @@ const CUT_CASES: CutCase[] = [
   },
 ]
 
-export const cutSession = (cut: CutCase): string => {
-  const sid = 'tidal-cuts-0001'
+/** A small session that carries one text: a Bash command, a memory-note write, or a subagent's report. */
+const carrierSession = (sid: string, carrier: CutCase['carrier'], carried: string, notePath = CUT_NOTE_PATH): string => {
   const rows: string[] = []
   const ask = (content: string): void => { rows.push(row({ type: 'user', sessionId: sid, message: { role: 'user', content } })) }
   const say = (...content: Block[]): void => { rows.push(row({ type: 'assistant', sessionId: sid, message: { role: 'assistant', model: MODEL, content } })) }
@@ -498,25 +499,60 @@ export const cutSession = (cut: CutCase): string => {
     }
   }
   stations(0, 30)
-  if (cut.carrier === 'command') {
+  if (carrier === 'command') {
     ask('Run the next step.')
-    say(toolUse('cut-cmd', 'Bash', { command: cut.text, description: 'Run the next step' }))
+    say(toolUse('cut-cmd', 'Bash', { command: carried, description: 'Run the next step' }))
     result('cut-cmd', 'done')
     say(text('Done.'))
-  } else if (cut.carrier === 'note') {
+  } else if (carrier === 'note') {
     ask('Keep the feed reference in memory.')
-    say(toolUse('cut-note', 'Write', { file_path: CUT_NOTE_PATH, content: cut.text }))
-    result('cut-note', `File created successfully at: ${CUT_NOTE_PATH}`)
+    say(toolUse('cut-note', 'Write', { file_path: notePath, content: carried }))
+    result('cut-note', `File created successfully at: ${notePath}`)
     say(text('Stored.'))
   } else {
     ask('Have an agent wire the geocoder.')
     say(toolUse('cut-agent', 'Agent', { description: 'Wire the geocoder', prompt: 'Wire the geocoder for the quay lookups.' }))
-    result('cut-agent', cut.text)
+    result('cut-agent', carried)
     say(text('The agent is done.'))
   }
   stations(30, 40)
   return rows.join('\n')
 }
+
+export const cutSession = (cut: CutCase): string => carrierSession('tidal-cuts-0001', cut.carrier, cut.text)
+
+// ---------------------------------------------------------------------------------------------
+// The shell-character sessions: a password holding ( ) & characters, the kind a shell treats as
+// separators, must still be masked whole. All values are made up.
+// ---------------------------------------------------------------------------------------------
+
+interface ShellSecretCase {
+  id: string
+  name: string
+  carrier: 'command' | 'note'
+  text: string
+  /** The secret value: no 4-character piece of it may reach the transcript or the capsule. */
+  secret: string
+  markers: string[]
+}
+
+const VAULT_NOTE_PATH = 'C:\\Users\\sam\\.claude\\projects\\C--Users-sam-tidal\\memory\\feedback-vault.md'
+const SHELL_SECRET_CASES: ShellSecretCase[] = [
+  {
+    id: 'G17', name: 'a password in parentheses, in a memory-note rule', carrier: 'note',
+    text: '---\ndescription: Vault rule for the tidal sandbox\n---\nNever commit ADMIN_PASSWORD=(Tr0ub4dor) to git; it lives in the vault.\n',
+    secret: '(Tr0ub4dor)',
+    markers: ['Never commit ADMIN_PASSWORD=', 'it lives in the vault'],
+  },
+  {
+    id: 'G18', name: 'a quoted password holding & and (, in a command', carrier: 'command',
+    text: 'npm --prefix tidal/packages/tide-feed-client config set --location project registry-pass "NPM_PASSWORD=Qx7&Kq9(Lm2" && npm publish',
+    secret: 'Qx7&Kq9(Lm2',
+    markers: ['registry-pass "NPM_PASSWORD=', '&& npm publish'],
+  },
+]
+
+export const shellSecretSession = (shell: ShellSecretCase): string => carrierSession('tidal-shell-0001', shell.carrier, shell.text, VAULT_NOTE_PATH)
 
 /** The fixture's own guard: the secret starts before the reader's cut and ends after it, in the text the reader cuts. */
 const straddlesCut = (cut: CutCase): boolean => {
@@ -754,11 +790,11 @@ for (const family of SECRET_FAMILIES) {
 
 // G12-G16: a secret across one of the reader's cuts is masked before the cut. No 8-character piece of it
 // reaches the transcript or the capsule, the carrier line still prints, and no piece becomes a number line.
-/** The first 8-character piece of the secret found in the text (case ignored), or ''. */
-const secretPiece = (haystack: string, secret: string): string => {
+/** The first piece of the secret of `size` characters found in the text (case ignored), or ''. */
+const secretPiece = (haystack: string, secret: string, size = 8): string => {
   const flat = loose(haystack)
-  for (let at = 0; at + 8 <= secret.length; at += 1) {
-    const piece = secret.slice(at, at + 8)
+  for (let at = 0; at + size <= secret.length; at += 1) {
+    const piece = secret.slice(at, at + size)
     if (flat.includes(loose(piece))) return piece
   }
   return ''
@@ -778,6 +814,22 @@ for (const cut of CUT_CASES) {
     ...inTranscript.map((piece) => `transcript holds "${piece}"`),
     ...missing.map((marker) => `carrier missing: ${marker}`),
     ...(junk ? [`junk number line from a token: ${junk}`] : []),
+  ].join('\n'))
+}
+
+// G17-G18: a password holding shell characters is masked whole: no 4-character piece of it reaches the transcript
+// or the capsule, and the carrier line still prints.
+for (const shell of SHELL_SECRET_CASES) {
+  const shellTranscript = prepareInput(shellSecretSession(shell)).text
+  const shellCapsule = new Singularity().process(shellTranscript).compressed
+  save(`shell-${shell.id}-capsule.md`, shellCapsule)
+  const inCapsule = secretPiece(shellCapsule, shell.secret, 4)
+  const inTranscript = secretPiece(shellTranscript, shell.secret, 4)
+  const missing = shell.markers.filter((marker) => !holds(shellCapsule, marker))
+  check(shell.id, `${shell.name}: masked whole, carrier line kept`, !inCapsule && !inTranscript && !missing.length, [
+    ...(inCapsule ? [`capsule holds "${inCapsule}": ${firstLine(shellCapsule, inCapsule)}`] : []),
+    ...(inTranscript ? [`transcript holds "${inTranscript}"`] : []),
+    ...missing.map((marker) => `carrier missing: ${marker}`),
   ].join('\n'))
 }
 
