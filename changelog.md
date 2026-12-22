@@ -9,7 +9,7 @@
 - Built on `fix/vantacore-4.9.2` from 4.9.1. Not merged, not deployed.
 
 ### Fixed
-- **WHERE IT STOPPED shows the real last exchange.** An unclosed `{` or `[` in a command, a search pattern or a cut tool result was counted as JSON structure, so the rest of that reply was removed as tool data and the section showed an older message. Brackets inside a string, and in a command, are now plain text, also when the string runs over several lines. This applies to Claude Code sessions and to other exports with tool calls.
+- **WHERE IT STOPPED shows the real last exchange.** An unclosed `{` or `[` in a command, a search pattern or a shortened tool result was counted as JSON structure, so the rest of that reply was removed as tool data and the section showed an older message. Brackets in a one-line command, and inside a quoted JSON string, are now plain text, also when the string runs over several lines. Claude Code sessions gain the most; other exports with tool calls gain too (see Known limits).
 - **OPEN LOOPS sees the last question again** in the sessions where that reply had been removed.
 
 ### Changed
@@ -17,12 +17,13 @@
 
 ### Measured
 - 179 real Claude Code sessions, checked against a known answer taken from the session file itself: the last user message was wrong in 28, now in 4. No session got worse.
-- 182 real sessions compared section by section: WHERE IT STOPPED changed in 65, OPEN LOOPS in 10. The true last reply is often longer and the capsule's size is capped, so 27 sessions print slightly fewer cluster lines (46 fewer of 4,185, about 1%). No cluster was lost, and the decisions, rules and commands sections did not change.
+- 182 real sessions compared section by section: WHERE IT STOPPED changed in 62, OPEN LOOPS in 10. The true last reply is often longer and the capsule's size is capped, so 26 sessions print slightly fewer cluster lines (44 fewer of 4,190, about 1%). No cluster was lost, and the decisions, rules and commands sections did not change.
+- 360,000 made-up tool results in every shape we know, 4.9.1 against 4.9.2: valid JSON never got worse. Results printed with unescaped quotes got worse in 18.
 - Private 1.6 million character benchmark: 96.27%, unchanged.
 
 ### Known limits
-- A last message, or a reply, that holds an affectionate phrase and no file, command or commit is still skipped as small talk. That is the cause of the 4 left.
-- A tool result cut off in the middle of its JSON by another exporter can still hide the reply after it, as before.
+- A last message, or a reply, that holds a phrase from the small-talk list and no file, command or commit is still skipped. The list is mostly affectionate phrases, but it also holds "blank page" and "black screen". That rule is the cause of the 4 left.
+- In exports from other tools, a tool result cut off in the middle of its JSON, or printed with unescaped quotes, can still hide the reply after it or leave pieces of tool data in it, as before.
 - A last user message with no reply yet is still skipped in favor of the last answered one.
 
 ---
