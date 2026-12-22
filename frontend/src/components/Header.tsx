@@ -46,7 +46,7 @@ export function Header({ onHistoryToggle, activePath = window.location.pathname 
               Vanta<span className="text-blood-ruby">Core</span>
             </div>
             <div className="font-orbitron text-[9px] font-medium text-muted-steel tracking-[4px] uppercase leading-[1.2]">
-              MEMORY CAPSULE V4.4
+              MEMORY CAPSULE V4.9
             </div>
           </div>
         </a>

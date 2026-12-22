@@ -1,0 +1,61 @@
+User: Is that right? I think the post is right after the account work, and it happened again. Here is an example of a post that happened last week, and the account work was right. 
+
+Assistant: Understood. Another example: the account post happened, the work is right, and the post goes out. I will keep the post, the account and the work moving, and note what happened.
+
+User: Here is an example of a post that happened last week, and the account work was right. What happened with the post? The example account work looks right to me, post it later. 
+
+Assistant: Understood. Is that right? I think the post is right after the account work, and it happened again. I will keep the post, the account and the work moving, and note what happened.
+
+User: What happened with the post? The example account work looks right to me, post it later. Another example: the account post happened, the work is right, and the post goes out. 
+
+Assistant: Understood. Here is an example of a post that happened last week, and the account work was right. I will keep the post, the account and the work moving, and note what happened.
+
+User: Another example: the account post happened, the work is right, and the post goes out. Is that right? I think the post is right after the account work, and it happened again. 
+
+Assistant: Understood. What happened with the post? The example account work looks right to me, post it later. I will keep the post, the account and the work moving, and note what happened.
+
+User: Is that right? I think the post is right after the account work, and it happened again. Here is an example of a post that happened last week, and the account work was right. 
+
+Assistant: Understood. Another example: the account post happened, the work is right, and the post goes out. I will keep the post, the account and the work moving, and note what happened.
+
+User: Here is an example of a post that happened last week, and the account work was right. What happened with the post? The example account work looks right to me, post it later. 
+
+Assistant: Understood. Is that right? I think the post is right after the account work, and it happened again. I will keep the post, the account and the work moving, and note what happened.
+
+User: What happened with the post? The example account work looks right to me, post it later. Another example: the account post happened, the work is right, and the post goes out. Please connect Quillmark for the scheduler and check the Quillmark webhook before the launch.
+
+Assistant: Understood. Here is an example of a post that happened last week, and the account work was right. I will keep the post, the account and the work moving, and note what happened.
+
+User: Another example: the account post happened, the work is right, and the post goes out. Is that right? I think the post is right after the account work, and it happened again. Then wire Instagram posting through the same queue, and Instagram needs its own token refresh.
+
+Assistant: Understood. What happened with the post? The example account work looks right to me, post it later. I will keep the post, the account and the work moving, and note what happened.
+
+User: Is that right? I think the post is right after the account work, and it happened again. What happened with the post? The example account work looks right to me, post it later. Ferrovane should import the saved links, and Ferrovane stays private for now.
+
+Assistant: Understood. Another example: the account post happened, the work is right, and the post goes out. I will keep the post, the account and the work moving, and note what happened.
+
+User: Here is an example of a post that happened last week, and the account work was right. Another example: the account post happened, the work is right, and the post goes out. Please connect Quillmark for the scheduler and check the Quillmark webhook before the launch.
+
+Assistant: Understood. Is that right? I think the post is right after the account work, and it happened again. I will keep the post, the account and the work moving, and note what happened.
+
+User: What happened with the post? The example account work looks right to me, post it later. Is that right? I think the post is right after the account work, and it happened again. Then wire Instagram posting through the same queue, and Instagram needs its own token refresh.
+
+Assistant: Understood. Here is an example of a post that happened last week, and the account work was right. I will keep the post, the account and the work moving, and note what happened.
+
+User: Another example: the account post happened, the work is right, and the post goes out. Here is an example of a post that happened last week, and the account work was right. Ferrovane should import the saved links, and Ferrovane stays private for now.
+
+Assistant: Understood. What happened with the post? The example account work looks right to me, post it later. I will keep the post, the account and the work moving, and note what happened.
+
+User: Is that right? I think the post is right after the account work, and it happened again. What happened with the post? The example account work looks right to me, post it later. Please connect Quillmark for the scheduler and check the Quillmark webhook before the launch.
+
+Assistant: Understood. Another example: the account post happened, the work is right, and the post goes out. I will keep the post, the account and the work moving, and note what happened.
+
+User: Here is an example of a post that happened last week, and the account work was right. Another example: the account post happened, the work is right, and the post goes out. Then wire Instagram posting through the same queue, and Instagram needs its own token refresh.
+
+Assistant: Understood. Is that right? I think the post is right after the account work, and it happened again. I will keep the post, the account and the work moving, and note what happened.
+
+User: Please connect Quillmark for the scheduler and check the Quillmark webhook before the launch.
+
+User: Then wire Instagram posting through the same queue, and Instagram needs its own token refresh.
+
+User: Ferrovane should import the saved links, and Ferrovane stays private for now.

@@ -26,6 +26,10 @@ interface HistoryEntry {
   codeBlocksIntegrityOk: boolean
   timestamp: number
   sourceMode?: CompressionProfile
+  /** Absent on older entries: treated as 'text'. */
+  sourceFormat?: 'claude-code-jsonl' | 'text'
+  /** Size of the raw input before a reader turned it into a transcript. */
+  rawInputChars?: number
 }
 
 interface CompressionStore {
@@ -41,8 +45,12 @@ interface CompressionStore {
   isCompressing: boolean
   hasResult: boolean
   result: CompressionResult | null
+  /** Set when the last input was recognised as a Claude Code session (shown in the result stats). */
+  sourceFormat: 'claude-code-jsonl' | 'text'
+  /** Raw input size, shown with the Claude Code note. */
+  rawInputChars: number
   setCompressing: (state: boolean) => void
-  setResult: (result: CompressionResult) => void
+  setResult: (result: CompressionResult, sourceFormat?: 'claude-code-jsonl' | 'text', rawInputChars?: number) => void
   restoreImportedCapsule: (fileName: string, result: CompressionResult) => void
   reset: () => void
 
@@ -118,6 +126,8 @@ const loadHistory = (): HistoryEntry[] => {
         codeBlocksIntegrityOk: entry.codeBlocksIntegrityOk ?? true,
         timestamp: entry.timestamp ?? Date.now(),
         sourceMode: (entry as Partial<HistoryEntry>).sourceMode ?? 'memory-capsule',
+        sourceFormat: entry.sourceFormat === 'claude-code-jsonl' ? ('claude-code-jsonl' as const) : ('text' as const),
+        rawInputChars: entry.rawInputChars ?? 0,
       }))
       .slice(0, FREE_HISTORY_LIMIT)
   } catch {
@@ -144,15 +154,19 @@ export const useCompressionStore = create<CompressionStore>((set, get) => ({
   isCompressing: false,
   hasResult: false,
   result: null,
+  sourceFormat: 'text',
+  rawInputChars: 0,
   setCompressing: (state) => set({ isCompressing: state }),
-  setResult: (result) => set({ result, hasResult: true, isCompressing: false }),
+  setResult: (result, sourceFormat = 'text', rawInputChars = 0) => set({ result, sourceFormat, rawInputChars, hasResult: true, isCompressing: false }),
   restoreImportedCapsule: (fileName, result) => set({
     inputFileName: fileName || 'Imported capsule',
     result,
+    sourceFormat: 'text',
+    rawInputChars: 0,
     hasResult: true,
     isCompressing: false,
   }),
-  reset: () => set({ inputText: '', inputFileName: '', hasResult: false, result: null }),
+  reset: () => set({ inputText: '', inputFileName: '', hasResult: false, result: null, sourceFormat: 'text', rawInputChars: 0 }),
 
   dailyUsageDate: initialUsage.date,
   dailyCompressionsUsed: initialUsage.used,
@@ -223,6 +237,8 @@ export const useCompressionStore = create<CompressionStore>((set, get) => ({
         codeBlocksDropped: entry.codeBlocksDropped,
         codeBlocksIntegrityOk: entry.codeBlocksIntegrityOk,
       },
+      sourceFormat: entry.sourceFormat ?? 'text',
+      rawInputChars: entry.rawInputChars ?? 0,
       hasResult: true,
     })
   },

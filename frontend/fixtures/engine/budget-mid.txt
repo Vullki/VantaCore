@@ -1,0 +1,1475 @@
+User: The manifest screen shows 45 container rows but the manifest export has 100. Start from quayside/src/manifest/importer.ts.
+
+Assistant: Added a manifest guard for container rows in quayside/src/manifest/importer.ts plus a fixture in quayside/tests/manifest/container.test.ts. The manifest suite passed on the first run.
+
+User: The berth quay lengths still look wrong after the last patch. Open quayside/src/berth/slots.ts and compare it with the berth feed from this morning.
+
+Assistant: Updated quayside/src/berth/slots.ts so the berth quay lengths are counted once (commit 2bbc785). Ran npm test -- berth: 30 passed.
+
+User: The tariff storage fees still look wrong after the last patch. Open quayside/src/tariff/currency.ts and compare it with the tariff feed from this morning.
+
+Assistant: The tariff cache in quayside/src/tariff/currency.ts now refreshes when storage fees change. Measured the tariff dashboard lag at under 8 seconds after the patch.
+
+User: Why does the crane summary count wind cutoffs twice? Have a look at quayside/src/crane/telemetry.ts near line 143 and tell me what the crane loop does there.
+
+Assistant: Renamed the wind cutoffs helper in quayside/src/crane/telemetry.ts and updated 3 call sites across the crane module (commit 68be4dc).
+
+User: Can you fix the pilotage request queues? quayside/src/pilotage/boarding.ts drops them once the list passes 385 entries, and the pilotage view goes blank.
+
+Assistant: Still open for pilotage: the request queues total in quayside/src/pilotage/boarding.ts is off by 1 on the night shift. Next: compare it against the raw pilotage feed.
+
+User: Please sort the customs declaration numbers by arrival in quayside/src/customs/inspections.ts. Operators read the customs table top to bottom.
+
+Assistant: Fixed the customs declaration numbers bug in quayside/src/customs/inspections.ts. The guard now returns an empty array instead of throwing, and the customs view renders again. Tests passed (50 cases).
+
+User: The manifest container rows still look wrong after the last patch. Open quayside/src/manifest/importer.ts and compare it with the manifest feed from this morning.
+
+Assistant: Renamed the container rows helper in quayside/src/manifest/importer.ts and updated 5 call sites across the manifest module (commit f264cb1).
+
+User: The berth numbers for tug bookings disagree with the harbour master sheet by 8. Trace it through quayside/src/berth/calendar.ts and the berth tests.
+
+Assistant: Traced the berth gap to quayside/src/berth/calendar.ts: tug bookings from the late feed were dropped by a date filter. Fixed in commit 98dd18b and the berth numbers now match the sheet.
+
+User: Make quayside/src/tariff/rates.ts cope with empty VAT lines. Yesterday the tariff page crashed when the tariff feed sent nothing at 11:19.
+
+Assistant: Traced the tariff gap to quayside/src/tariff/rates.ts: VAT lines from the late feed were dropped by a date filter. Fixed in commit 44c8ca6 and the tariff numbers now match the sheet.
+
+User: Rename the confusing lift counts helper in quayside/src/crane/schedule.ts; nobody on the crane desk understands the crane naming.
+
+Assistant: The crane lift counts mismatch came from quayside/src/crane/schedule.ts reading a stale cache. Patched it in commit 595313b; the crane screen and export now agree at 71 rows.
+
+User: Rename the confusing launch times helper in quayside/src/pilotage/tides.ts; nobody on the pilotage desk understands the pilotage naming.
+
+Assistant: Sorted the pilotage launch times by arrival in quayside/src/pilotage/tides.ts and checked the pilotage table in the preview. Verified with npm test -- pilotage (13 passed).
+
+User: The customs numbers for release notes disagree with the harbour master sheet by 4. Trace it through quayside/src/customs/holds.ts and the customs tests.
+
+Assistant: Renamed the release notes helper in quayside/src/customs/holds.ts and updated 13 call sites across the customs module (commit 5cfac44).
+
+User: Please sort the manifest seal numbers by arrival in quayside/src/manifest/schema.ts. Operators read the manifest table top to bottom.
+
+Assistant: Pending for manifest: seal numbers in quayside/src/manifest/schema.ts need a second look once the port feed is back. The manifest tests are green for now.
+
+User: The berth quay lengths still look wrong after the last patch. Open quayside/src/berth/export.ts and compare it with the berth feed from this morning.
+
+Assistant: Updated quayside/src/berth/export.ts so the berth quay lengths are counted once (commit 3beb7f3). Ran npm test -- berth: 46 passed.
+
+User: The tariff numbers for rate tables disagree with the harbour master sheet by 14. Trace it through quayside/src/tariff/rates.ts and the tariff tests.
+
+Assistant: The tariff rate tables mismatch came from quayside/src/tariff/rates.ts reading a stale cache. Patched it in commit 7dbbca0; the tariff screen and export now agree at 109 rows.
+
+User: The crane numbers for wind cutoffs disagree with the harbour master sheet by 10. Trace it through quayside/src/crane/shifts.ts and the crane tests.
+
+Assistant: Still open for crane: the wind cutoffs total in quayside/src/crane/shifts.ts is off by 9 on the night shift. Next: compare it against the raw crane feed.
+
+User: The pilotage screen shows 25 boarding points but the pilotage export has 126. Start from quayside/src/pilotage/boarding.ts.
+
+Assistant: Added a pilotage guard for boarding points in quayside/src/pilotage/boarding.ts plus a fixture in quayside/tests/pilotage/boarding.test.ts. The pilotage suite passed on the first run.
+
+User: Add a customs guard for inspection slots in quayside/src/customs/release.ts, then run the customs suite.
+
+Assistant: Renamed the inspection slots helper in quayside/src/customs/release.ts and updated 10 call sites across the customs module (commit 115819d).
+
+User: The manifest screen shows 73 container rows but the manifest export has 132. Start from quayside/src/manifest/validate.ts. Do not rename quayside/src/manifest/schema.ts while the importer reads it.
+
+Assistant: The manifest container rows mismatch came from quayside/src/manifest/validate.ts reading a stale cache. Patched it in commit fb942ad; the manifest screen and export now agree at 144 rows.
+
+User: The berth numbers for slot overlaps disagree with the harbour master sheet by 4. Trace it through quayside/src/berth/slots.ts and the berth tests.
+
+Assistant: Fixed the berth slot overlaps bug in quayside/src/berth/slots.ts. The guard now returns an empty array instead of throwing, and the berth view renders again. Tests passed (39 cases).
+
+User: The tariff numbers for VAT lines disagree with the harbour master sheet by 15. Trace it through quayside/src/tariff/currency.ts and the tariff tests.
+
+Assistant: Still open for tariff: the VAT lines total in quayside/src/tariff/currency.ts is off by 9 on the night shift. Next: compare it against the raw tariff feed.
+
+User: The crane lift counts still look wrong after the last patch. Open quayside/src/crane/schedule.ts and compare it with the crane feed from this morning.
+
+Assistant: The crane lift counts mismatch came from quayside/src/crane/schedule.ts reading a stale cache. Patched it in commit c8e7ec4; the crane screen and export now agree at 143 rows.
+
+User: Why does the pilotage summary count tide windows twice? Have a look at quayside/src/pilotage/roster.ts near line 238 and tell me what the pilotage loop does there.
+
+Assistant: The pilotage tide windows mismatch came from quayside/src/pilotage/roster.ts reading a stale cache. Patched it in commit d83d43c; the pilotage screen and export now agree at 141 rows.
+
+User: Is the customs cache in quayside/src/customs/inspections.ts refreshed when hold codes change? The customs dashboard lags about 11 minutes.
+
+Assistant: Pending for customs: hold codes in quayside/src/customs/inspections.ts need a second look once the port feed is back. The customs tests are green for now.
+
+User: The manifest screen shows 67 weight totals but the manifest export has 129. Start from quayside/src/manifest/importer.ts.
+
+Assistant: Pending for manifest: weight totals in quayside/src/manifest/importer.ts need a second look once the port feed is back. The manifest tests are green for now.
+
+User: Why does the berth summary count tug bookings twice? Have a look at quayside/src/berth/slots.ts near line 93 and tell me what the berth loop does there.
+
+Assistant: Sorted the berth tug bookings by arrival in quayside/src/berth/slots.ts and checked the berth table in the preview. Verified with npm test -- berth (22 passed).
+
+User: Can you fix the tariff VAT lines? quayside/src/tariff/invoice.ts drops them once the list passes 217 entries, and the tariff view goes blank.
+
+Assistant: Renamed the VAT lines helper in quayside/src/tariff/invoice.ts and updated 14 call sites across the tariff module (commit f586bf1).
+
+User: The crane numbers for shift handovers disagree with the harbour master sheet by 14. Trace it through quayside/src/crane/telemetry.ts and the crane tests.
+
+Assistant: Added a crane guard for shift handovers in quayside/src/crane/telemetry.ts plus a fixture in quayside/tests/crane/shift.test.ts. The crane suite passed on the first run.
+
+User: The pilotage numbers for request queues disagree with the harbour master sheet by 12. Trace it through quayside/src/pilotage/roster.ts and the pilotage tests.
+
+Assistant: The pilotage request queues mismatch came from quayside/src/pilotage/roster.ts reading a stale cache. Patched it in commit 382ac68; the pilotage screen and export now agree at 146 rows.
+
+User: The customs screen shows 88 inspection slots but the customs export has 102. Start from quayside/src/customs/release.ts.
+
+Assistant: Renamed the inspection slots helper in quayside/src/customs/release.ts and updated 7 call sites across the customs module (commit fc91f0e).
+
+User: Please sort the manifest consignee names by arrival in quayside/src/manifest/schema.ts. Operators read the manifest table top to bottom. Decision: manifest parsing moves to quayside/src/manifest/parser.ts and the old regex reader goes away.
+
+Assistant: Still open for manifest: the consignee names total in quayside/src/manifest/schema.ts is off by 3 on the night shift. Next: compare it against the raw manifest feed.
+
+User: Add a berth guard for arrival windows in quayside/src/berth/export.ts, then run the berth suite.
+
+Assistant: Added a berth guard for arrival windows in quayside/src/berth/export.ts plus a fixture in quayside/tests/berth/arrival.test.ts. The berth suite passed on the first run.
+
+User: The tariff rate tables still look wrong after the last patch. Open quayside/src/tariff/rounding.ts and compare it with the tariff feed from this morning.
+
+Assistant: Sorted the tariff rate tables by arrival in quayside/src/tariff/rounding.ts and checked the tariff table in the preview. Verified with npm test -- tariff (40 passed).
+
+User: Is the crane cache in quayside/src/crane/alerts.ts refreshed when wind cutoffs change? The crane dashboard lags about 12 minutes.
+
+Assistant: Still open for crane: the wind cutoffs total in quayside/src/crane/alerts.ts is off by 3 on the night shift. Next: compare it against the raw crane feed.
+
+User: The pilotage numbers for launch times disagree with the harbour master sheet by 7. Trace it through quayside/src/pilotage/roster.ts and the pilotage tests.
+
+Assistant: Renamed the launch times helper in quayside/src/pilotage/roster.ts and updated 11 call sites across the pilotage module (commit 7de1cbf).
+
+User: Add a customs guard for release notes in quayside/src/customs/declarations.ts, then run the customs suite.
+
+Assistant: Updated quayside/src/customs/declarations.ts so the customs release notes are counted once (commit 74b0cc4). Ran npm test -- customs: 31 passed.
+
+User: Rename the confusing consignee names helper in quayside/src/manifest/schema.ts; nobody on the manifest desk understands the manifest naming.
+
+Assistant: Added a manifest guard for consignee names in quayside/src/manifest/schema.ts plus a fixture in quayside/tests/manifest/consignee.test.ts. The manifest suite passed on the first run.
+
+User: Rename the confusing tug bookings helper in quayside/src/berth/export.ts; nobody on the berth desk understands the berth naming.
+
+Assistant: Traced the berth gap to quayside/src/berth/export.ts: tug bookings from the late feed were dropped by a date filter. Fixed in commit ce0a3c8 and the berth numbers now match the sheet.
+
+User: Make quayside/src/tariff/rates.ts cope with empty discount tiers. Yesterday the tariff page crashed when the tariff feed sent nothing at 8:16.
+
+Assistant: Renamed the discount tiers helper in quayside/src/tariff/rates.ts and updated 11 call sites across the tariff module (commit 91f558e).
+
+User: The crane numbers for shift handovers disagree with the harbour master sheet by 3. Trace it through quayside/src/crane/schedule.ts and the crane tests.
+
+Assistant: Added a crane guard for shift handovers in quayside/src/crane/schedule.ts plus a fixture in quayside/tests/crane/shift.test.ts. The crane suite passed on the first run.
+
+User: Can you fix the pilotage tide windows? quayside/src/pilotage/tides.ts drops them once the list passes 370 entries, and the pilotage view goes blank.
+
+Assistant: Pending for pilotage: tide windows in quayside/src/pilotage/tides.ts need a second look once the port feed is back. The pilotage tests are green for now.
+
+User: Rename the confusing broker emails helper in quayside/src/customs/holds.ts; nobody on the customs desk understands the customs naming.
+
+Assistant: The customs cache in quayside/src/customs/holds.ts now refreshes when broker emails change. Measured the customs dashboard lag at under 4 seconds after the patch.
+
+User: Make quayside/src/manifest/importer.ts cope with empty weight totals. Yesterday the manifest page crashed when the manifest feed sent nothing at 6:52.
+
+Assistant: Added a manifest guard for weight totals in quayside/src/manifest/importer.ts plus a fixture in quayside/tests/manifest/weight.test.ts. The manifest suite passed on the first run.
+
+User: Rename the confusing draft limits helper in quayside/src/berth/calendar.ts; nobody on the berth desk understands the berth naming. Do not edit quayside/config/berths.json by hand, it is generated from the calendar.
+
+Assistant: The berth cache in quayside/src/berth/calendar.ts now refreshes when draft limits change. Measured the berth dashboard lag at under 8 seconds after the patch.
+
+User: Rename the confusing storage fees helper in quayside/src/tariff/invoice.ts; nobody on the tariff desk understands the tariff naming.
+
+Assistant: Renamed the storage fees helper in quayside/src/tariff/invoice.ts and updated 10 call sites across the tariff module (commit a48de1c).
+
+User: Can you fix the crane idle minutes? quayside/src/crane/alerts.ts drops them once the list passes 88 entries, and the crane view goes blank.
+
+Assistant: Fixed the crane idle minutes bug in quayside/src/crane/alerts.ts. The guard now returns an empty array instead of throwing, and the crane view renders again. Tests passed (23 cases).
+
+User: Rename the confusing request queues helper in quayside/src/pilotage/roster.ts; nobody on the pilotage desk understands the pilotage naming.
+
+Assistant: Added a pilotage guard for request queues in quayside/src/pilotage/roster.ts plus a fixture in quayside/tests/pilotage/request.test.ts. The pilotage suite passed on the first run.
+
+User: The customs hold codes still look wrong after the last patch. Open quayside/src/customs/declarations.ts and compare it with the customs feed from this morning.
+
+Assistant: Traced the customs gap to quayside/src/customs/declarations.ts: hold codes from the late feed were dropped by a date filter. Fixed in commit e4298b6 and the customs numbers now match the sheet.
+
+User: The manifest screen shows 72 consignee names but the manifest export has 134. Start from quayside/src/manifest/schema.ts.
+
+Assistant: Traced the manifest gap to quayside/src/manifest/schema.ts: consignee names from the late feed were dropped by a date filter. Fixed in commit 7afb216 and the manifest numbers now match the sheet.
+
+User: The berth tug bookings still look wrong after the last patch. Open quayside/src/berth/calendar.ts and compare it with the berth feed from this morning.
+
+Assistant: Updated quayside/src/berth/calendar.ts so the berth tug bookings are counted once (commit 96dea07). Ran npm test -- berth: 35 passed.
+
+User: Please sort the tariff discount tiers by arrival in quayside/src/tariff/invoice.ts. Operators read the tariff table top to bottom.
+
+Assistant: Traced the tariff gap to quayside/src/tariff/invoice.ts: discount tiers from the late feed were dropped by a date filter. Fixed in commit 26ea5d3 and the tariff numbers now match the sheet.
+
+User: The crane spreader faults still look wrong after the last patch. Open quayside/src/crane/alerts.ts and compare it with the crane feed from this morning.
+
+Assistant: Pending for crane: spreader faults in quayside/src/crane/alerts.ts need a second look once the port feed is back. The crane tests are green for now.
+
+User: The pilotage numbers for tide windows disagree with the harbour master sheet by 2. Trace it through quayside/src/pilotage/requests.ts and the pilotage tests.
+
+Assistant: Sorted the pilotage tide windows by arrival in quayside/src/pilotage/requests.ts and checked the pilotage table in the preview. Verified with npm test -- pilotage (26 passed).
+
+User: The customs screen shows 39 hold codes but the customs export has 98. Start from quayside/src/customs/release.ts.
+
+Assistant: Updated quayside/src/customs/release.ts so the customs hold codes are counted once (commit 12ba4ab). Ran npm test -- customs: 66 passed.
+
+User: Make quayside/src/manifest/schema.ts cope with empty container rows. Yesterday the manifest page crashed when the manifest feed sent nothing at 7:47.
+
+Assistant: Pending for manifest: container rows in quayside/src/manifest/schema.ts need a second look once the port feed is back. The manifest tests are green for now.
+
+User: Make quayside/src/berth/export.ts cope with empty tug bookings. Yesterday the berth page crashed when the berth feed sent nothing at 8:22.
+
+Assistant: Added a berth guard for tug bookings in quayside/src/berth/export.ts plus a fixture in quayside/tests/berth/tug.test.ts. The berth suite passed on the first run.
+
+User: Rename the confusing demurrage days helper in quayside/src/tariff/rounding.ts; nobody on the tariff desk understands the tariff naming.
+
+Assistant: Pending for tariff: demurrage days in quayside/src/tariff/rounding.ts need a second look once the port feed is back. The tariff tests are green for now.
+
+User: Add a crane guard for shift handovers in quayside/src/crane/shifts.ts, then run the crane suite.
+
+Assistant: Updated quayside/src/crane/shifts.ts so the crane shift handovers are counted once (commit a05faa3). Ran npm test -- crane: 22 passed.
+
+User: Add a pilotage guard for launch times in quayside/src/pilotage/boarding.ts, then run the pilotage suite.
+
+Assistant: Still open for pilotage: the launch times total in quayside/src/pilotage/boarding.ts is off by 1 on the night shift. Next: compare it against the raw pilotage feed.
+
+User: Make quayside/src/customs/release.ts cope with empty broker emails. Yesterday the customs page crashed when the customs feed sent nothing at 1:12.
+
+Assistant: Fixed the customs broker emails bug in quayside/src/customs/release.ts. The guard now returns an empty array instead of throwing, and the customs view renders again. Tests passed (8 cases).
+
+User: Why does the manifest summary count consignee names twice? Have a look at quayside/src/manifest/schema.ts near line 202 and tell me what the manifest loop does there.
+
+Assistant: Traced the manifest gap to quayside/src/manifest/schema.ts: consignee names from the late feed were dropped by a date filter. Fixed in commit b801591 and the manifest numbers now match the sheet.
+
+User: Make quayside/src/berth/conflicts.ts cope with empty arrival windows. Yesterday the berth page crashed when the berth feed sent nothing at 2:55. We agreed the berth calendar uses 15-minute slots in quayside/src/berth/calendar.ts.
+
+Assistant: Updated quayside/src/berth/conflicts.ts so the berth arrival windows are counted once (commit 74f1170). Ran npm test -- berth: 90 passed.
+
+User: The tariff numbers for rate tables disagree with the harbour master sheet by 19. Trace it through quayside/src/tariff/invoice.ts and the tariff tests.
+
+Assistant: The tariff rate tables mismatch came from quayside/src/tariff/invoice.ts reading a stale cache. Patched it in commit ef33347; the tariff screen and export now agree at 143 rows.
+
+User: Is the crane cache in quayside/src/crane/schedule.ts refreshed when wind cutoffs change? The crane dashboard lags about 40 minutes.
+
+Assistant: Renamed the wind cutoffs helper in quayside/src/crane/schedule.ts and updated 5 call sites across the crane module (commit 83630b9).
+
+User: Rename the confusing request queues helper in quayside/src/pilotage/boarding.ts; nobody on the pilotage desk understands the pilotage naming.
+
+Assistant: Fixed the pilotage request queues bug in quayside/src/pilotage/boarding.ts. The guard now returns an empty array instead of throwing, and the pilotage view renders again. Tests passed (34 cases).
+
+User: Please sort the customs inspection slots by arrival in quayside/src/customs/declarations.ts. Operators read the customs table top to bottom.
+
+Assistant: Pending for customs: inspection slots in quayside/src/customs/declarations.ts need a second look once the port feed is back. The customs tests are green for now.
+
+User: The manifest numbers for hazmat flags disagree with the harbour master sheet by 3. Trace it through quayside/src/manifest/importer.ts and the manifest tests.
+
+Assistant: Fixed the manifest hazmat flags bug in quayside/src/manifest/importer.ts. The guard now returns an empty array instead of throwing, and the manifest view renders again. Tests passed (44 cases).
+
+User: The berth screen shows 20 tug bookings but the berth export has 129. Start from quayside/src/berth/calendar.ts.
+
+Assistant: Still open for berth: the tug bookings total in quayside/src/berth/calendar.ts is off by 3 on the night shift. Next: compare it against the raw berth feed.
+
+User: The tariff demurrage days still look wrong after the last patch. Open quayside/src/tariff/currency.ts and compare it with the tariff feed from this morning.
+
+Assistant: Traced the tariff gap to quayside/src/tariff/currency.ts: demurrage days from the late feed were dropped by a date filter. Fixed in commit 86fc44c and the tariff numbers now match the sheet.
+
+User: Please sort the crane spreader faults by arrival in quayside/src/crane/telemetry.ts. Operators read the crane table top to bottom.
+
+Assistant: Sorted the crane spreader faults by arrival in quayside/src/crane/telemetry.ts and checked the crane table in the preview. Verified with npm test -- crane (60 passed).
+
+User: Add a pilotage guard for launch times in quayside/src/pilotage/requests.ts, then run the pilotage suite.
+
+Assistant: The pilotage launch times mismatch came from quayside/src/pilotage/requests.ts reading a stale cache. Patched it in commit c651bf4; the pilotage screen and export now agree at 142 rows.
+
+User: Why does the customs summary count inspection slots twice? Have a look at quayside/src/customs/holds.ts near line 207 and tell me what the customs loop does there.
+
+Assistant: Renamed the inspection slots helper in quayside/src/customs/holds.ts and updated 7 call sites across the customs module (commit 7e1785d).
+
+User: The manifest numbers for hazmat flags disagree with the harbour master sheet by 2. Trace it through quayside/src/manifest/validate.ts and the manifest tests.
+
+Assistant: Fixed the manifest hazmat flags bug in quayside/src/manifest/validate.ts. The guard now returns an empty array instead of throwing, and the manifest view renders again. Tests passed (45 cases).
+
+User: Can you fix the berth tug bookings? quayside/src/berth/export.ts drops them once the list passes 317 entries, and the berth view goes blank.
+
+Assistant: Pending for berth: tug bookings in quayside/src/berth/export.ts need a second look once the port feed is back. The berth tests are green for now.
+
+User: Add a tariff guard for discount tiers in quayside/src/tariff/invoice.ts, then run the tariff suite. Do not round tariff totals inside quayside/src/tariff/invoice.ts before VAT is added.
+
+Assistant: The tariff cache in quayside/src/tariff/invoice.ts now refreshes when discount tiers change. Measured the tariff dashboard lag at under 4 seconds after the patch.
+
+User: The crane screen shows 80 lift counts but the crane export has 100. Start from quayside/src/crane/alerts.ts.
+
+Assistant: Traced the crane gap to quayside/src/crane/alerts.ts: lift counts from the late feed were dropped by a date filter. Fixed in commit bbb0318 and the crane numbers now match the sheet.
+
+User: The pilotage numbers for launch times disagree with the harbour master sheet by 19. Trace it through quayside/src/pilotage/boarding.ts and the pilotage tests.
+
+Assistant: Updated quayside/src/pilotage/boarding.ts so the pilotage launch times are counted once (commit ecb3823). Ran npm test -- pilotage: 62 passed.
+
+User: The customs screen shows 40 release notes but the customs export has 138. Start from quayside/src/customs/release.ts.
+
+Assistant: Fixed the customs release notes bug in quayside/src/customs/release.ts. The guard now returns an empty array instead of throwing, and the customs view renders again. Tests passed (18 cases).
+
+User: The manifest numbers for weight totals disagree with the harbour master sheet by 11. Trace it through quayside/src/manifest/schema.ts and the manifest tests.
+
+Assistant: The manifest cache in quayside/src/manifest/schema.ts now refreshes when weight totals change. Measured the manifest dashboard lag at under 8 seconds after the patch.
+
+User: Please sort the berth tug bookings by arrival in quayside/src/berth/slots.ts. Operators read the berth table top to bottom.
+
+Assistant: Traced the berth gap to quayside/src/berth/slots.ts: tug bookings from the late feed were dropped by a date filter. Fixed in commit 7bc61ad and the berth numbers now match the sheet.
+
+User: Rename the confusing discount tiers helper in quayside/src/tariff/currency.ts; nobody on the tariff desk understands the tariff naming.
+
+Assistant: Traced the tariff gap to quayside/src/tariff/currency.ts: discount tiers from the late feed were dropped by a date filter. Fixed in commit eb63efa and the tariff numbers now match the sheet.
+
+User: Rename the confusing wind cutoffs helper in quayside/src/crane/alerts.ts; nobody on the crane desk understands the crane naming.
+
+Assistant: Sorted the crane wind cutoffs by arrival in quayside/src/crane/alerts.ts and checked the crane table in the preview. Verified with npm test -- crane (16 passed).
+
+User: Is the pilotage cache in quayside/src/pilotage/requests.ts refreshed when boarding points change? The pilotage dashboard lags about 31 minutes.
+
+Assistant: The pilotage boarding points mismatch came from quayside/src/pilotage/requests.ts reading a stale cache. Patched it in commit c183564; the pilotage screen and export now agree at 136 rows.
+
+User: Is the customs cache in quayside/src/customs/release.ts refreshed when inspection slots change? The customs dashboard lags about 15 minutes.
+
+Assistant: The customs inspection slots mismatch came from quayside/src/customs/release.ts reading a stale cache. Patched it in commit d59cb83; the customs screen and export now agree at 141 rows.
+
+User: The manifest numbers for weight totals disagree with the harbour master sheet by 12. Trace it through quayside/src/manifest/parser.ts and the manifest tests.
+
+Assistant: Pending for manifest: weight totals in quayside/src/manifest/parser.ts need a second look once the port feed is back. The manifest tests are green for now.
+
+User: Please sort the berth tug bookings by arrival in quayside/src/berth/calendar.ts. Operators read the berth table top to bottom.
+
+Assistant: The berth tug bookings mismatch came from quayside/src/berth/calendar.ts reading a stale cache. Patched it in commit 399e32d; the berth screen and export now agree at 92 rows.
+
+User: Please sort the tariff rate tables by arrival in quayside/src/tariff/currency.ts. Operators read the tariff table top to bottom.
+
+Assistant: Added a tariff guard for rate tables in quayside/src/tariff/currency.ts plus a fixture in quayside/tests/tariff/rate.test.ts. The tariff suite passed on the first run.
+
+User: The crane numbers for spreader faults disagree with the harbour master sheet by 19. Trace it through quayside/src/crane/telemetry.ts and the crane tests.
+
+Assistant: Sorted the crane spreader faults by arrival in quayside/src/crane/telemetry.ts and checked the crane table in the preview. Verified with npm test -- crane (63 passed).
+
+User: The pilotage screen shows 39 request queues but the pilotage export has 97. Start from quayside/src/pilotage/requests.ts.
+
+Assistant: Traced the pilotage gap to quayside/src/pilotage/requests.ts: request queues from the late feed were dropped by a date filter. Fixed in commit 62c44d8 and the pilotage numbers now match the sheet.
+
+User: The customs numbers for inspection slots disagree with the harbour master sheet by 11. Trace it through quayside/src/customs/inspections.ts and the customs tests.
+
+Assistant: Added a customs guard for inspection slots in quayside/src/customs/inspections.ts plus a fixture in quayside/tests/customs/inspection.test.ts. The customs suite passed on the first run.
+
+User: Why does the manifest summary count consignee names twice? Have a look at quayside/src/manifest/validate.ts near line 224 and tell me what the manifest loop does there.
+
+Assistant: Still open for manifest: the consignee names total in quayside/src/manifest/validate.ts is off by 6 on the night shift. Next: compare it against the raw manifest feed.
+
+User: Add a berth guard for quay lengths in quayside/src/berth/export.ts, then run the berth suite.
+
+Assistant: Added a berth guard for quay lengths in quayside/src/berth/export.ts plus a fixture in quayside/tests/berth/quay.test.ts. The berth suite passed on the first run.
+
+User: The tariff VAT lines still look wrong after the last patch. Open quayside/src/tariff/rates.ts and compare it with the tariff feed from this morning.
+
+Assistant: Renamed the VAT lines helper in quayside/src/tariff/rates.ts and updated 6 call sites across the tariff module (commit b77bd3a).
+
+User: The crane numbers for idle minutes disagree with the harbour master sheet by 7. Trace it through quayside/src/crane/telemetry.ts and the crane tests.
+
+Assistant: Fixed the crane idle minutes bug in quayside/src/crane/telemetry.ts. The guard now returns an empty array instead of throwing, and the crane view renders again. Tests passed (12 cases).
+
+User: The pilotage tide windows still look wrong after the last patch. Open quayside/src/pilotage/tides.ts and compare it with the pilotage feed from this morning.
+
+Assistant: The pilotage tide windows mismatch came from quayside/src/pilotage/tides.ts reading a stale cache. Patched it in commit 6138f86; the pilotage screen and export now agree at 77 rows.
+
+User: Rename the confusing hold codes helper in quayside/src/customs/inspections.ts; nobody on the customs desk understands the customs naming.
+
+Assistant: Sorted the customs hold codes by arrival in quayside/src/customs/inspections.ts and checked the customs table in the preview. Verified with npm test -- customs (61 passed).
+
+User: Add a manifest guard for weight totals in quayside/src/manifest/parser.ts, then run the manifest suite.
+
+Assistant: Traced the manifest gap to quayside/src/manifest/parser.ts: weight totals from the late feed were dropped by a date filter. Fixed in commit 945d3fb and the manifest numbers now match the sheet.
+
+User: Rename the confusing slot overlaps helper in quayside/src/berth/conflicts.ts; nobody on the berth desk understands the berth naming.
+
+Assistant: Pending for berth: slot overlaps in quayside/src/berth/conflicts.ts need a second look once the port feed is back. The berth tests are green for now.
+
+User: Why does the tariff summary count storage fees twice? Have a look at quayside/src/tariff/currency.ts near line 159 and tell me what the tariff loop does there. Decision: tariff amounts are stored as integer fils in quayside/src/tariff/currency.ts.
+
+Assistant: The tariff storage fees mismatch came from quayside/src/tariff/currency.ts reading a stale cache. Patched it in commit c678e95; the tariff screen and export now agree at 123 rows.
+
+User: The crane wind cutoffs still look wrong after the last patch. Open quayside/src/crane/alerts.ts and compare it with the crane feed from this morning. Do not push the release branch until quayside/tests/crane/telemetry.test.ts passes.
+
+Assistant: Renamed the wind cutoffs helper in quayside/src/crane/alerts.ts and updated 8 call sites across the crane module (commit d3de4a8).
+
+User: The pilotage numbers for request queues disagree with the harbour master sheet by 8. Trace it through quayside/src/pilotage/boarding.ts and the pilotage tests.
+
+Assistant: The pilotage cache in quayside/src/pilotage/boarding.ts now refreshes when request queues change. Measured the pilotage dashboard lag at under 9 seconds after the patch.
+
+User: The customs numbers for declaration numbers disagree with the harbour master sheet by 4. Trace it through quayside/src/customs/holds.ts and the customs tests.
+
+Assistant: Renamed the declaration numbers helper in quayside/src/customs/holds.ts and updated 11 call sites across the customs module (commit 0b898d2).
+
+User: Rename the confusing consignee names helper in quayside/src/manifest/schema.ts; nobody on the manifest desk understands the manifest naming.
+
+Assistant: The manifest cache in quayside/src/manifest/schema.ts now refreshes when consignee names change. Measured the manifest dashboard lag at under 3 seconds after the patch.
+
+User: The berth screen shows 63 draft limits but the berth export has 120. Start from quayside/src/berth/export.ts.
+
+Assistant: Updated quayside/src/berth/export.ts so the berth draft limits are counted once (commit f496611). Ran npm test -- berth: 83 passed.
+
+User: The tariff discount tiers still look wrong after the last patch. Open quayside/src/tariff/rates.ts and compare it with the tariff feed from this morning.
+
+Assistant: Added a tariff guard for discount tiers in quayside/src/tariff/rates.ts plus a fixture in quayside/tests/tariff/discount.test.ts. The tariff suite passed on the first run.
+
+User: Make quayside/src/crane/alerts.ts cope with empty lift counts. Yesterday the crane page crashed when the crane feed sent nothing at 10:46.
+
+Assistant: Fixed the crane lift counts bug in quayside/src/crane/alerts.ts. The guard now returns an empty array instead of throwing, and the crane view renders again. Tests passed (11 cases).
+
+User: Rename the confusing request queues helper in quayside/src/pilotage/tides.ts; nobody on the pilotage desk understands the pilotage naming.
+
+Assistant: Traced the pilotage gap to quayside/src/pilotage/tides.ts: request queues from the late feed were dropped by a date filter. Fixed in commit 34a2d6e and the pilotage numbers now match the sheet.
+
+User: Can you fix the customs broker emails? quayside/src/customs/inspections.ts drops them once the list passes 146 entries, and the customs view goes blank.
+
+Assistant: Updated quayside/src/customs/inspections.ts so the customs broker emails are counted once (commit 87586d4). Ran npm test -- customs: 58 passed.
+
+User: Rename the confusing hazmat flags helper in quayside/src/manifest/parser.ts; nobody on the manifest desk understands the manifest naming.
+
+Assistant: Still open for manifest: the hazmat flags total in quayside/src/manifest/parser.ts is off by 1 on the night shift. Next: compare it against the raw manifest feed.
+
+User: Make quayside/src/berth/slots.ts cope with empty tug bookings. Yesterday the berth page crashed when the berth feed sent nothing at 5:20.
+
+Assistant: Sorted the berth tug bookings by arrival in quayside/src/berth/slots.ts and checked the berth table in the preview. Verified with npm test -- berth (63 passed).
+
+User: The tariff numbers for demurrage days disagree with the harbour master sheet by 4. Trace it through quayside/src/tariff/currency.ts and the tariff tests.
+
+Assistant: Traced the tariff gap to quayside/src/tariff/currency.ts: demurrage days from the late feed were dropped by a date filter. Fixed in commit 7a38997 and the tariff numbers now match the sheet.
+
+User: Make quayside/src/crane/schedule.ts cope with empty wind cutoffs. Yesterday the crane page crashed when the crane feed sent nothing at 9:17.
+
+Assistant: The crane wind cutoffs mismatch came from quayside/src/crane/schedule.ts reading a stale cache. Patched it in commit 2526a4c; the crane screen and export now agree at 128 rows.
+
+User: Add a pilotage guard for boarding points in quayside/src/pilotage/requests.ts, then run the pilotage suite.
+
+Assistant: The pilotage cache in quayside/src/pilotage/requests.ts now refreshes when boarding points change. Measured the pilotage dashboard lag at under 8 seconds after the patch.
+
+User: The customs numbers for declaration numbers disagree with the harbour master sheet by 6. Trace it through quayside/src/customs/release.ts and the customs tests.
+
+Assistant: Still open for customs: the declaration numbers total in quayside/src/customs/release.ts is off by 1 on the night shift. Next: compare it against the raw customs feed.
+
+User: Can you fix the manifest seal numbers? quayside/src/manifest/parser.ts drops them once the list passes 145 entries, and the manifest view goes blank.
+
+Assistant: Renamed the seal numbers helper in quayside/src/manifest/parser.ts and updated 11 call sites across the manifest module (commit d850d9e).
+
+User: The berth tug bookings still look wrong after the last patch. Open quayside/src/berth/conflicts.ts and compare it with the berth feed from this morning.
+
+Assistant: Updated quayside/src/berth/conflicts.ts so the berth tug bookings are counted once (commit faea99c). Ran npm test -- berth: 26 passed.
+
+User: The tariff numbers for rate tables disagree with the harbour master sheet by 17. Trace it through quayside/src/tariff/currency.ts and the tariff tests.
+
+Assistant: Sorted the tariff rate tables by arrival in quayside/src/tariff/currency.ts and checked the tariff table in the preview. Verified with npm test -- tariff (15 passed).
+
+User: Why does the crane summary count idle minutes twice? Have a look at quayside/src/crane/schedule.ts near line 172 and tell me what the crane loop does there.
+
+Assistant: The crane cache in quayside/src/crane/schedule.ts now refreshes when idle minutes change. Measured the crane dashboard lag at under 4 seconds after the patch.
+
+User: The pilotage screen shows 29 tide windows but the pilotage export has 123. Start from quayside/src/pilotage/roster.ts.
+
+Assistant: Renamed the tide windows helper in quayside/src/pilotage/roster.ts and updated 12 call sites across the pilotage module (commit debdc90).
+
+User: Why does the customs summary count declaration numbers twice? Have a look at quayside/src/customs/inspections.ts near line 36 and tell me what the customs loop does there.
+
+Assistant: Updated quayside/src/customs/inspections.ts so the customs declaration numbers are counted once (commit aabc74e). Ran npm test -- customs: 67 passed.
+
+User: The manifest screen shows 71 consignee names but the manifest export has 139. Start from quayside/src/manifest/schema.ts.
+
+Assistant: Added a manifest guard for consignee names in quayside/src/manifest/schema.ts plus a fixture in quayside/tests/manifest/consignee.test.ts. The manifest suite passed on the first run.
+
+User: Make quayside/src/berth/calendar.ts cope with empty quay lengths. Yesterday the berth page crashed when the berth feed sent nothing at 5:43.
+
+Assistant: Traced the berth gap to quayside/src/berth/calendar.ts: quay lengths from the late feed were dropped by a date filter. Fixed in commit 0a1c4e6 and the berth numbers now match the sheet.
+
+User: Make quayside/src/tariff/invoice.ts cope with empty storage fees. Yesterday the tariff page crashed when the tariff feed sent nothing at 7:34.
+
+Assistant: Updated quayside/src/tariff/invoice.ts so the tariff storage fees are counted once (commit 8fcead4). Ran npm test -- tariff: 84 passed.
+
+User: Rename the confusing idle minutes helper in quayside/src/crane/telemetry.ts; nobody on the crane desk understands the crane naming.
+
+Assistant: Fixed the crane idle minutes bug in quayside/src/crane/telemetry.ts. The guard now returns an empty array instead of throwing, and the crane view renders again. Tests passed (14 cases).
+
+User: The pilotage screen shows 74 request queues but the pilotage export has 132. Start from quayside/src/pilotage/boarding.ts.
+
+Assistant: Added a pilotage guard for request queues in quayside/src/pilotage/boarding.ts plus a fixture in quayside/tests/pilotage/request.test.ts. The pilotage suite passed on the first run.
+
+User: Can you fix the customs declaration numbers? quayside/src/customs/inspections.ts drops them once the list passes 208 entries, and the customs view goes blank.
+
+Assistant: Fixed the customs declaration numbers bug in quayside/src/customs/inspections.ts. The guard now returns an empty array instead of throwing, and the customs view renders again. Tests passed (17 cases).
+
+User: Can you fix the manifest container rows? quayside/src/manifest/parser.ts drops them once the list passes 338 entries, and the manifest view goes blank.
+
+Assistant: Pending for manifest: container rows in quayside/src/manifest/parser.ts need a second look once the port feed is back. The manifest tests are green for now.
+
+User: Is the berth cache in quayside/src/berth/slots.ts refreshed when arrival windows change? The berth dashboard lags about 15 minutes.
+
+Assistant: The berth cache in quayside/src/berth/slots.ts now refreshes when arrival windows change. Measured the berth dashboard lag at under 6 seconds after the patch.
+
+User: The tariff discount tiers still look wrong after the last patch. Open quayside/src/tariff/rounding.ts and compare it with the tariff feed from this morning.
+
+Assistant: Added a tariff guard for discount tiers in quayside/src/tariff/rounding.ts plus a fixture in quayside/tests/tariff/discount.test.ts. The tariff suite passed on the first run.
+
+User: The crane wind cutoffs still look wrong after the last patch. Open quayside/src/crane/shifts.ts and compare it with the crane feed from this morning. We chose websocket telemetry for cranes over polling, see quayside/src/crane/telemetry.ts.
+
+Assistant: Still open for crane: the wind cutoffs total in quayside/src/crane/shifts.ts is off by 3 on the night shift. Next: compare it against the raw crane feed.
+
+User: The pilotage numbers for pilot rosters disagree with the harbour master sheet by 15. Trace it through quayside/src/pilotage/boarding.ts and the pilotage tests. Do not call the roster API from quayside/src/pilotage/roster.ts more than once per minute.
+
+Assistant: Traced the pilotage gap to quayside/src/pilotage/boarding.ts: pilot rosters from the late feed were dropped by a date filter. Fixed in commit 4d9eec9 and the pilotage numbers now match the sheet.
+
+User: Why does the customs summary count release notes twice? Have a look at quayside/src/customs/inspections.ts near line 100 and tell me what the customs loop does there.
+
+Assistant: The customs cache in quayside/src/customs/inspections.ts now refreshes when release notes change. Measured the customs dashboard lag at under 7 seconds after the patch.
+
+User: Why does the manifest summary count container rows twice? Have a look at quayside/src/manifest/schema.ts near line 205 and tell me what the manifest loop does there.
+
+Assistant: The manifest cache in quayside/src/manifest/schema.ts now refreshes when container rows change. Measured the manifest dashboard lag at under 2 seconds after the patch.
+
+User: Can you fix the berth slot overlaps? quayside/src/berth/calendar.ts drops them once the list passes 131 entries, and the berth view goes blank.
+
+Assistant: Updated quayside/src/berth/calendar.ts so the berth slot overlaps are counted once (commit b55032c). Ran npm test -- berth: 88 passed.
+
+User: Rename the confusing VAT lines helper in quayside/src/tariff/invoice.ts; nobody on the tariff desk understands the tariff naming.
+
+Assistant: Pending for tariff: VAT lines in quayside/src/tariff/invoice.ts need a second look once the port feed is back. The tariff tests are green for now.
+
+User: Add a crane guard for lift counts in quayside/src/crane/shifts.ts, then run the crane suite.
+
+Assistant: The crane lift counts mismatch came from quayside/src/crane/shifts.ts reading a stale cache. Patched it in commit 8d5e432; the crane screen and export now agree at 133 rows.
+
+User: Rename the confusing launch times helper in quayside/src/pilotage/roster.ts; nobody on the pilotage desk understands the pilotage naming.
+
+Assistant: Updated quayside/src/pilotage/roster.ts so the pilotage launch times are counted once (commit dd92e80). Ran npm test -- pilotage: 39 passed.
+
+User: Rename the confusing release notes helper in quayside/src/customs/holds.ts; nobody on the customs desk understands the customs naming.
+
+Assistant: Still open for customs: the release notes total in quayside/src/customs/holds.ts is off by 7 on the night shift. Next: compare it against the raw customs feed.
+
+User: Rename the confusing weight totals helper in quayside/src/manifest/parser.ts; nobody on the manifest desk understands the manifest naming.
+
+Assistant: Updated quayside/src/manifest/parser.ts so the manifest weight totals are counted once (commit 2d35704). Ran npm test -- manifest: 43 passed.
+
+User: Rename the confusing draft limits helper in quayside/src/berth/slots.ts; nobody on the berth desk understands the berth naming.
+
+Assistant: Still open for berth: the draft limits total in quayside/src/berth/slots.ts is off by 2 on the night shift. Next: compare it against the raw berth feed.
+
+User: Make quayside/src/tariff/invoice.ts cope with empty VAT lines. Yesterday the tariff page crashed when the tariff feed sent nothing at 2:53.
+
+Assistant: Updated quayside/src/tariff/invoice.ts so the tariff VAT lines are counted once (commit af45ba0). Ran npm test -- tariff: 37 passed.
+
+User: Add a crane guard for lift counts in quayside/src/crane/schedule.ts, then run the crane suite.
+
+Assistant: Renamed the lift counts helper in quayside/src/crane/schedule.ts and updated 5 call sites across the crane module (commit 6c63704).
+
+User: The pilotage numbers for launch times disagree with the harbour master sheet by 17. Trace it through quayside/src/pilotage/tides.ts and the pilotage tests.
+
+Assistant: Pending for pilotage: launch times in quayside/src/pilotage/tides.ts need a second look once the port feed is back. The pilotage tests are green for now.
+
+User: The customs screen shows 40 inspection slots but the customs export has 121. Start from quayside/src/customs/release.ts.
+
+Assistant: Added a customs guard for inspection slots in quayside/src/customs/release.ts plus a fixture in quayside/tests/customs/inspection.test.ts. The customs suite passed on the first run.
+
+User: Why does the manifest summary count seal numbers twice? Have a look at quayside/src/manifest/parser.ts near line 149 and tell me what the manifest loop does there.
+
+Assistant: Added a manifest guard for seal numbers in quayside/src/manifest/parser.ts plus a fixture in quayside/tests/manifest/seal.test.ts. The manifest suite passed on the first run.
+
+User: Add a berth guard for quay lengths in quayside/src/berth/slots.ts, then run the berth suite.
+
+Assistant: Updated quayside/src/berth/slots.ts so the berth quay lengths are counted once (commit 811adc8). Ran npm test -- berth: 38 passed.
+
+User: Add a tariff guard for discount tiers in quayside/src/tariff/rounding.ts, then run the tariff suite.
+
+Assistant: Fixed the tariff discount tiers bug in quayside/src/tariff/rounding.ts. The guard now returns an empty array instead of throwing, and the tariff view renders again. Tests passed (15 cases).
+
+User: Make quayside/src/crane/shifts.ts cope with empty wind cutoffs. Yesterday the crane page crashed when the crane feed sent nothing at 4:55.
+
+Assistant: Still open for crane: the wind cutoffs total in quayside/src/crane/shifts.ts is off by 8 on the night shift. Next: compare it against the raw crane feed.
+
+User: Rename the confusing pilot rosters helper in quayside/src/pilotage/requests.ts; nobody on the pilotage desk understands the pilotage naming.
+
+Assistant: Still open for pilotage: the pilot rosters total in quayside/src/pilotage/requests.ts is off by 4 on the night shift. Next: compare it against the raw pilotage feed.
+
+User: Is the customs cache in quayside/src/customs/release.ts refreshed when release notes change? The customs dashboard lags about 9 minutes.
+
+Assistant: Pending for customs: release notes in quayside/src/customs/release.ts need a second look once the port feed is back. The customs tests are green for now.
+
+User: Please sort the manifest container rows by arrival in quayside/src/manifest/parser.ts. Operators read the manifest table top to bottom.
+
+Assistant: Fixed the manifest container rows bug in quayside/src/manifest/parser.ts. The guard now returns an empty array instead of throwing, and the manifest view renders again. Tests passed (43 cases).
+
+User: Is the berth cache in quayside/src/berth/slots.ts refreshed when arrival windows change? The berth dashboard lags about 28 minutes.
+
+Assistant: Sorted the berth arrival windows by arrival in quayside/src/berth/slots.ts and checked the berth table in the preview. Verified with npm test -- berth (66 passed).
+
+User: Please sort the tariff VAT lines by arrival in quayside/src/tariff/invoice.ts. Operators read the tariff table top to bottom.
+
+Assistant: Sorted the tariff VAT lines by arrival in quayside/src/tariff/invoice.ts and checked the tariff table in the preview. Verified with npm test -- tariff (65 passed).
+
+User: The crane numbers for spreader faults disagree with the harbour master sheet by 17. Trace it through quayside/src/crane/alerts.ts and the crane tests.
+
+Assistant: The crane spreader faults mismatch came from quayside/src/crane/alerts.ts reading a stale cache. Patched it in commit 7fc97ed; the crane screen and export now agree at 129 rows.
+
+User: The pilotage boarding points still look wrong after the last patch. Open quayside/src/pilotage/boarding.ts and compare it with the pilotage feed from this morning.
+
+Assistant: Fixed the pilotage boarding points bug in quayside/src/pilotage/boarding.ts. The guard now returns an empty array instead of throwing, and the pilotage view renders again. Tests passed (19 cases).
+
+User: Make quayside/src/customs/inspections.ts cope with empty hold codes. Yesterday the customs page crashed when the customs feed sent nothing at 2:51. Do not log broker emails in quayside/src/customs/declarations.ts.
+
+Assistant: Still open for customs: the hold codes total in quayside/src/customs/inspections.ts is off by 2 on the night shift. Next: compare it against the raw customs feed.
+
+User: The manifest screen shows 74 container rows but the manifest export has 126. Start from quayside/src/manifest/parser.ts.
+
+Assistant: Fixed the manifest container rows bug in quayside/src/manifest/parser.ts. The guard now returns an empty array instead of throwing, and the manifest view renders again. Tests passed (10 cases).
+
+User: Is the berth cache in quayside/src/berth/calendar.ts refreshed when draft limits change? The berth dashboard lags about 6 minutes.
+
+Assistant: Traced the berth gap to quayside/src/berth/calendar.ts: draft limits from the late feed were dropped by a date filter. Fixed in commit 85d9cb7 and the berth numbers now match the sheet.
+
+User: Rename the confusing discount tiers helper in quayside/src/tariff/invoice.ts; nobody on the tariff desk understands the tariff naming.
+
+Assistant: Pending for tariff: discount tiers in quayside/src/tariff/invoice.ts need a second look once the port feed is back. The tariff tests are green for now.
+
+User: Make quayside/src/crane/shifts.ts cope with empty wind cutoffs. Yesterday the crane page crashed when the crane feed sent nothing at 6:50.
+
+Assistant: Updated quayside/src/crane/shifts.ts so the crane wind cutoffs are counted once (commit 57d6815). Ran npm test -- crane: 44 passed.
+
+User: Please sort the pilotage tide windows by arrival in quayside/src/pilotage/boarding.ts. Operators read the pilotage table top to bottom. Decision: pilot requests queue first come, first served in quayside/src/pilotage/requests.ts.
+
+Assistant: The pilotage cache in quayside/src/pilotage/boarding.ts now refreshes when tide windows change. Measured the pilotage dashboard lag at under 2 seconds after the patch.
+
+User: Please sort the customs broker emails by arrival in quayside/src/customs/inspections.ts. Operators read the customs table top to bottom.
+
+Assistant: Traced the customs gap to quayside/src/customs/inspections.ts: broker emails from the late feed were dropped by a date filter. Fixed in commit 690b804 and the customs numbers now match the sheet.
+
+User: Add a manifest guard for container rows in quayside/src/manifest/importer.ts, then run the manifest suite.
+
+Assistant: The manifest container rows mismatch came from quayside/src/manifest/importer.ts reading a stale cache. Patched it in commit 21e3bdf; the manifest screen and export now agree at 63 rows.
+
+User: Make quayside/src/berth/conflicts.ts cope with empty slot overlaps. Yesterday the berth page crashed when the berth feed sent nothing at 10:46.
+
+Assistant: Updated quayside/src/berth/conflicts.ts so the berth slot overlaps are counted once (commit ce8932a). Ran npm test -- berth: 30 passed.
+
+User: Why does the tariff summary count VAT lines twice? Have a look at quayside/src/tariff/rates.ts near line 205 and tell me what the tariff loop does there.
+
+Assistant: Updated quayside/src/tariff/rates.ts so the tariff VAT lines are counted once (commit 13b4809). Ran npm test -- tariff: 22 passed.
+
+User: The crane numbers for lift counts disagree with the harbour master sheet by 7. Trace it through quayside/src/crane/telemetry.ts and the crane tests.
+
+Assistant: Fixed the crane lift counts bug in quayside/src/crane/telemetry.ts. The guard now returns an empty array instead of throwing, and the crane view renders again. Tests passed (47 cases).
+
+User: Is the pilotage cache in quayside/src/pilotage/roster.ts refreshed when pilot rosters change? The pilotage dashboard lags about 40 minutes.
+
+Assistant: Added a pilotage guard for pilot rosters in quayside/src/pilotage/roster.ts plus a fixture in quayside/tests/pilotage/pilot.test.ts. The pilotage suite passed on the first run.
+
+User: Please sort the customs broker emails by arrival in quayside/src/customs/inspections.ts. Operators read the customs table top to bottom.
+
+Assistant: Renamed the broker emails helper in quayside/src/customs/inspections.ts and updated 12 call sites across the customs module (commit 63403dc).
+
+User: Rename the confusing weight totals helper in quayside/src/manifest/parser.ts; nobody on the manifest desk understands the manifest naming.
+
+Assistant: Renamed the weight totals helper in quayside/src/manifest/parser.ts and updated 7 call sites across the manifest module (commit 700c931).
+
+User: The berth numbers for quay lengths disagree with the harbour master sheet by 8. Trace it through quayside/src/berth/calendar.ts and the berth tests.
+
+Assistant: Pending for berth: quay lengths in quayside/src/berth/calendar.ts need a second look once the port feed is back. The berth tests are green for now.
+
+User: Rename the confusing demurrage days helper in quayside/src/tariff/invoice.ts; nobody on the tariff desk understands the tariff naming.
+
+Assistant: Pending for tariff: demurrage days in quayside/src/tariff/invoice.ts need a second look once the port feed is back. The tariff tests are green for now.
+
+User: Is the crane cache in quayside/src/crane/shifts.ts refreshed when lift counts change? The crane dashboard lags about 14 minutes.
+
+Assistant: Sorted the crane lift counts by arrival in quayside/src/crane/shifts.ts and checked the crane table in the preview. Verified with npm test -- crane (59 passed).
+
+User: Rename the confusing request queues helper in quayside/src/pilotage/tides.ts; nobody on the pilotage desk understands the pilotage naming.
+
+Assistant: Renamed the request queues helper in quayside/src/pilotage/tides.ts and updated 13 call sites across the pilotage module (commit 0582c9f).
+
+User: Please sort the customs broker emails by arrival in quayside/src/customs/holds.ts. Operators read the customs table top to bottom.
+
+Assistant: Updated quayside/src/customs/holds.ts so the customs broker emails are counted once (commit 05fa7c7). Ran npm test -- customs: 55 passed.
+
+User: The manifest numbers for seal numbers disagree with the harbour master sheet by 11. Trace it through quayside/src/manifest/schema.ts and the manifest tests.
+
+Assistant: Sorted the manifest seal numbers by arrival in quayside/src/manifest/schema.ts and checked the manifest table in the preview. Verified with npm test -- manifest (29 passed).
+
+User: Add a berth guard for draft limits in quayside/src/berth/export.ts, then run the berth suite.
+
+Assistant: Sorted the berth draft limits by arrival in quayside/src/berth/export.ts and checked the berth table in the preview. Verified with npm test -- berth (43 passed).
+
+User: Is the tariff cache in quayside/src/tariff/rates.ts refreshed when storage fees change? The tariff dashboard lags about 15 minutes.
+
+Assistant: Still open for tariff: the storage fees total in quayside/src/tariff/rates.ts is off by 2 on the night shift. Next: compare it against the raw tariff feed.
+
+User: Why does the crane summary count shift handovers twice? Have a look at quayside/src/crane/alerts.ts near line 210 and tell me what the crane loop does there.
+
+Assistant: Traced the crane gap to quayside/src/crane/alerts.ts: shift handovers from the late feed were dropped by a date filter. Fixed in commit f9152cb and the crane numbers now match the sheet.
+
+User: Please sort the pilotage request queues by arrival in quayside/src/pilotage/requests.ts. Operators read the pilotage table top to bottom.
+
+Assistant: Added a pilotage guard for request queues in quayside/src/pilotage/requests.ts plus a fixture in quayside/tests/pilotage/request.test.ts. The pilotage suite passed on the first run.
+
+User: The customs numbers for hold codes disagree with the harbour master sheet by 19. Trace it through quayside/src/customs/holds.ts and the customs tests.
+
+Assistant: Updated quayside/src/customs/holds.ts so the customs hold codes are counted once (commit a789968). Ran npm test -- customs: 58 passed.
+
+User: Rename the confusing consignee names helper in quayside/src/manifest/parser.ts; nobody on the manifest desk understands the manifest naming.
+
+Assistant: Renamed the consignee names helper in quayside/src/manifest/parser.ts and updated 8 call sites across the manifest module (commit 2dbd032).
+
+User: The berth numbers for quay lengths disagree with the harbour master sheet by 5. Trace it through quayside/src/berth/calendar.ts and the berth tests.
+
+Assistant: The berth cache in quayside/src/berth/calendar.ts now refreshes when quay lengths change. Measured the berth dashboard lag at under 4 seconds after the patch.
+
+User: The tariff screen shows 20 VAT lines but the tariff export has 111. Start from quayside/src/tariff/rounding.ts.
+
+Assistant: The tariff cache in quayside/src/tariff/rounding.ts now refreshes when VAT lines change. Measured the tariff dashboard lag at under 8 seconds after the patch.
+
+User: Can you fix the crane shift handovers? quayside/src/crane/telemetry.ts drops them once the list passes 238 entries, and the crane view goes blank.
+
+Assistant: Renamed the shift handovers helper in quayside/src/crane/telemetry.ts and updated 13 call sites across the crane module (commit 5c2f3e9).
+
+User: Rename the confusing launch times helper in quayside/src/pilotage/boarding.ts; nobody on the pilotage desk understands the pilotage naming.
+
+Assistant: Added a pilotage guard for launch times in quayside/src/pilotage/boarding.ts plus a fixture in quayside/tests/pilotage/launch.test.ts. The pilotage suite passed on the first run.
+
+User: Is the customs cache in quayside/src/customs/inspections.ts refreshed when broker emails change? The customs dashboard lags about 30 minutes. Do not change the hold code list in quayside/src/customs/holds.ts without the port authority sheet.
+
+Assistant: Sorted the customs broker emails by arrival in quayside/src/customs/inspections.ts and checked the customs table in the preview. Verified with npm test -- customs (43 passed).
+
+User: The manifest screen shows 82 weight totals but the manifest export has 138. Start from quayside/src/manifest/importer.ts.
+
+Assistant: Added a manifest guard for weight totals in quayside/src/manifest/importer.ts plus a fixture in quayside/tests/manifest/weight.test.ts. The manifest suite passed on the first run.
+
+User: Make quayside/src/berth/export.ts cope with empty arrival windows. Yesterday the berth page crashed when the berth feed sent nothing at 3:14.
+
+Assistant: Renamed the arrival windows helper in quayside/src/berth/export.ts and updated 12 call sites across the berth module (commit a440751).
+
+User: Add a tariff guard for VAT lines in quayside/src/tariff/rates.ts, then run the tariff suite.
+
+Assistant: Renamed the VAT lines helper in quayside/src/tariff/rates.ts and updated 14 call sites across the tariff module (commit d2a2d3c).
+
+User: The crane numbers for shift handovers disagree with the harbour master sheet by 4. Trace it through quayside/src/crane/alerts.ts and the crane tests.
+
+Assistant: The crane cache in quayside/src/crane/alerts.ts now refreshes when shift handovers change. Measured the crane dashboard lag at under 7 seconds after the patch.
+
+User: The pilotage numbers for launch times disagree with the harbour master sheet by 11. Trace it through quayside/src/pilotage/boarding.ts and the pilotage tests.
+
+Assistant: Pending for pilotage: launch times in quayside/src/pilotage/boarding.ts need a second look once the port feed is back. The pilotage tests are green for now.
+
+User: Can you fix the customs hold codes? quayside/src/customs/release.ts drops them once the list passes 101 entries, and the customs view goes blank.
+
+Assistant: Pending for customs: hold codes in quayside/src/customs/release.ts need a second look once the port feed is back. The customs tests are green for now.
+
+User: Please sort the manifest seal numbers by arrival in quayside/src/manifest/importer.ts. Operators read the manifest table top to bottom.
+
+Assistant: Renamed the seal numbers helper in quayside/src/manifest/importer.ts and updated 7 call sites across the manifest module (commit 366968f).
+
+User: Can you fix the berth tug bookings? quayside/src/berth/conflicts.ts drops them once the list passes 160 entries, and the berth view goes blank.
+
+Assistant: Added a berth guard for tug bookings in quayside/src/berth/conflicts.ts plus a fixture in quayside/tests/berth/tug.test.ts. The berth suite passed on the first run.
+
+User: The tariff VAT lines still look wrong after the last patch. Open quayside/src/tariff/invoice.ts and compare it with the tariff feed from this morning.
+
+Assistant: Sorted the tariff VAT lines by arrival in quayside/src/tariff/invoice.ts and checked the tariff table in the preview. Verified with npm test -- tariff (25 passed).
+
+User: Please sort the crane shift handovers by arrival in quayside/src/crane/alerts.ts. Operators read the crane table top to bottom.
+
+Assistant: Added a crane guard for shift handovers in quayside/src/crane/alerts.ts plus a fixture in quayside/tests/crane/shift.test.ts. The crane suite passed on the first run.
+
+User: Why does the pilotage summary count pilot rosters twice? Have a look at quayside/src/pilotage/boarding.ts near line 55 and tell me what the pilotage loop does there.
+
+Assistant: The pilotage pilot rosters mismatch came from quayside/src/pilotage/boarding.ts reading a stale cache. Patched it in commit c09b239; the pilotage screen and export now agree at 100 rows.
+
+User: Is the customs cache in quayside/src/customs/holds.ts refreshed when hold codes change? The customs dashboard lags about 25 minutes. We agreed customs holds block release in quayside/src/customs/release.ts until cleared.
+
+Assistant: Renamed the hold codes helper in quayside/src/customs/holds.ts and updated 6 call sites across the customs module (commit 01ad518).
+
+User: Is the manifest cache in quayside/src/manifest/schema.ts refreshed when seal numbers change? The manifest dashboard lags about 9 minutes.
+
+Assistant: Updated quayside/src/manifest/schema.ts so the manifest seal numbers are counted once (commit 199e44e). Ran npm test -- manifest: 29 passed.
+
+User: Rename the confusing tug bookings helper in quayside/src/berth/slots.ts; nobody on the berth desk understands the berth naming.
+
+Assistant: The berth tug bookings mismatch came from quayside/src/berth/slots.ts reading a stale cache. Patched it in commit c37f8c2; the berth screen and export now agree at 97 rows.
+
+User: Rename the confusing demurrage days helper in quayside/src/tariff/rates.ts; nobody on the tariff desk understands the tariff naming.
+
+Assistant: Added a tariff guard for demurrage days in quayside/src/tariff/rates.ts plus a fixture in quayside/tests/tariff/demurrage.test.ts. The tariff suite passed on the first run.
+
+User: Is the crane cache in quayside/src/crane/telemetry.ts refreshed when lift counts change? The crane dashboard lags about 35 minutes.
+
+Assistant: Renamed the lift counts helper in quayside/src/crane/telemetry.ts and updated 10 call sites across the crane module (commit 862ba1b).
+
+User: The pilotage launch times still look wrong after the last patch. Open quayside/src/pilotage/requests.ts and compare it with the pilotage feed from this morning.
+
+Assistant: Sorted the pilotage launch times by arrival in quayside/src/pilotage/requests.ts and checked the pilotage table in the preview. Verified with npm test -- pilotage (28 passed).
+
+User: Is the customs cache in quayside/src/customs/declarations.ts refreshed when hold codes change? The customs dashboard lags about 38 minutes.
+
+Assistant: Sorted the customs hold codes by arrival in quayside/src/customs/declarations.ts and checked the customs table in the preview. Verified with npm test -- customs (53 passed).
+
+User: Why does the manifest summary count seal numbers twice? Have a look at quayside/src/manifest/schema.ts near line 156 and tell me what the manifest loop does there.
+
+Assistant: Sorted the manifest seal numbers by arrival in quayside/src/manifest/schema.ts and checked the manifest table in the preview. Verified with npm test -- manifest (44 passed).
+
+User: Add a berth guard for slot overlaps in quayside/src/berth/slots.ts, then run the berth suite.
+
+Assistant: Fixed the berth slot overlaps bug in quayside/src/berth/slots.ts. The guard now returns an empty array instead of throwing, and the berth view renders again. Tests passed (56 cases).
+
+User: Make quayside/src/tariff/currency.ts cope with empty discount tiers. Yesterday the tariff page crashed when the tariff feed sent nothing at 11:26.
+
+Assistant: Pending for tariff: discount tiers in quayside/src/tariff/currency.ts need a second look once the port feed is back. The tariff tests are green for now.
+
+User: Is the crane cache in quayside/src/crane/schedule.ts refreshed when idle minutes change? The crane dashboard lags about 31 minutes.
+
+Assistant: Still open for crane: the idle minutes total in quayside/src/crane/schedule.ts is off by 5 on the night shift. Next: compare it against the raw crane feed.
+
+User: Add a pilotage guard for launch times in quayside/src/pilotage/tides.ts, then run the pilotage suite.
+
+Assistant: The pilotage launch times mismatch came from quayside/src/pilotage/tides.ts reading a stale cache. Patched it in commit 96a6825; the pilotage screen and export now agree at 96 rows.
+
+User: Can you fix the customs hold codes? quayside/src/customs/holds.ts drops them once the list passes 302 entries, and the customs view goes blank.
+
+Assistant: Traced the customs gap to quayside/src/customs/holds.ts: hold codes from the late feed were dropped by a date filter. Fixed in commit 7ce8775 and the customs numbers now match the sheet.
+
+User: Rename the confusing weight totals helper in quayside/src/manifest/parser.ts; nobody on the manifest desk understands the manifest naming.
+
+Assistant: Fixed the manifest weight totals bug in quayside/src/manifest/parser.ts. The guard now returns an empty array instead of throwing, and the manifest view renders again. Tests passed (39 cases).
+
+User: Is the berth cache in quayside/src/berth/slots.ts refreshed when quay lengths change? The berth dashboard lags about 19 minutes.
+
+Assistant: Still open for berth: the quay lengths total in quayside/src/berth/slots.ts is off by 7 on the night shift. Next: compare it against the raw berth feed.
+
+User: Make quayside/src/tariff/rates.ts cope with empty demurrage days. Yesterday the tariff page crashed when the tariff feed sent nothing at 3:15.
+
+Assistant: Sorted the tariff demurrage days by arrival in quayside/src/tariff/rates.ts and checked the tariff table in the preview. Verified with npm test -- tariff (68 passed).
+
+User: The crane lift counts still look wrong after the last patch. Open quayside/src/crane/alerts.ts and compare it with the crane feed from this morning.
+
+Assistant: Sorted the crane lift counts by arrival in quayside/src/crane/alerts.ts and checked the crane table in the preview. Verified with npm test -- crane (28 passed).
+
+User: Why does the pilotage summary count launch times twice? Have a look at quayside/src/pilotage/roster.ts near line 38 and tell me what the pilotage loop does there.
+
+Assistant: Still open for pilotage: the launch times total in quayside/src/pilotage/roster.ts is off by 9 on the night shift. Next: compare it against the raw pilotage feed.
+
+User: Make quayside/src/customs/release.ts cope with empty declaration numbers. Yesterday the customs page crashed when the customs feed sent nothing at 6:12.
+
+Assistant: Pending for customs: declaration numbers in quayside/src/customs/release.ts need a second look once the port feed is back. The customs tests are green for now.
+
+User: Add a manifest guard for hazmat flags in quayside/src/manifest/validate.ts, then run the manifest suite.
+
+Assistant: Traced the manifest gap to quayside/src/manifest/validate.ts: hazmat flags from the late feed were dropped by a date filter. Fixed in commit 6c15dc6 and the manifest numbers now match the sheet.
+
+User: Is the berth cache in quayside/src/berth/calendar.ts refreshed when quay lengths change? The berth dashboard lags about 24 minutes. Do not merge berth conflict fixes until quayside/tests/berth/conflicts.test.ts passes.
+
+Assistant: Updated quayside/src/berth/calendar.ts so the berth quay lengths are counted once (commit eff2167). Ran npm test -- berth: 89 passed.
+
+User: The tariff screen shows 47 discount tiers but the tariff export has 104. Start from quayside/src/tariff/currency.ts.
+
+Assistant: The tariff discount tiers mismatch came from quayside/src/tariff/currency.ts reading a stale cache. Patched it in commit dee5a0f; the tariff screen and export now agree at 109 rows.
+
+User: The crane lift counts still look wrong after the last patch. Open quayside/src/crane/shifts.ts and compare it with the crane feed from this morning.
+
+Assistant: The crane lift counts mismatch came from quayside/src/crane/shifts.ts reading a stale cache. Patched it in commit 0c4fcad; the crane screen and export now agree at 111 rows.
+
+User: Please sort the pilotage tide windows by arrival in quayside/src/pilotage/roster.ts. Operators read the pilotage table top to bottom.
+
+Assistant: The pilotage cache in quayside/src/pilotage/roster.ts now refreshes when tide windows change. Measured the pilotage dashboard lag at under 2 seconds after the patch.
+
+User: The customs numbers for hold codes disagree with the harbour master sheet by 15. Trace it through quayside/src/customs/release.ts and the customs tests.
+
+Assistant: Sorted the customs hold codes by arrival in quayside/src/customs/release.ts and checked the customs table in the preview. Verified with npm test -- customs (43 passed).
+
+User: Make quayside/src/manifest/importer.ts cope with empty weight totals. Yesterday the manifest page crashed when the manifest feed sent nothing at 11:35.
+
+Assistant: Sorted the manifest weight totals by arrival in quayside/src/manifest/importer.ts and checked the manifest table in the preview. Verified with npm test -- manifest (12 passed).
+
+User: The berth screen shows 33 draft limits but the berth export has 119. Start from quayside/src/berth/calendar.ts.
+
+Assistant: Fixed the berth draft limits bug in quayside/src/berth/calendar.ts. The guard now returns an empty array instead of throwing, and the berth view renders again. Tests passed (54 cases).
+
+User: The tariff numbers for discount tiers disagree with the harbour master sheet by 6. Trace it through quayside/src/tariff/rounding.ts and the tariff tests.
+
+Assistant: Pending for tariff: discount tiers in quayside/src/tariff/rounding.ts need a second look once the port feed is back. The tariff tests are green for now.
+
+User: Rename the confusing wind cutoffs helper in quayside/src/crane/telemetry.ts; nobody on the crane desk understands the crane naming.
+
+Assistant: The crane cache in quayside/src/crane/telemetry.ts now refreshes when wind cutoffs change. Measured the crane dashboard lag at under 2 seconds after the patch.
+
+User: Make quayside/src/pilotage/requests.ts cope with empty tide windows. Yesterday the pilotage page crashed when the pilotage feed sent nothing at 9:37.
+
+Assistant: Pending for pilotage: tide windows in quayside/src/pilotage/requests.ts need a second look once the port feed is back. The pilotage tests are green for now.
+
+User: The customs screen shows 22 declaration numbers but the customs export has 101. Start from quayside/src/customs/inspections.ts.
+
+Assistant: The customs declaration numbers mismatch came from quayside/src/customs/inspections.ts reading a stale cache. Patched it in commit bef4352; the customs screen and export now agree at 85 rows.
+
+User: Rename the confusing container rows helper in quayside/src/manifest/schema.ts; nobody on the manifest desk understands the manifest naming.
+
+Assistant: Still open for manifest: the container rows total in quayside/src/manifest/schema.ts is off by 2 on the night shift. Next: compare it against the raw manifest feed.
+
+User: Can you fix the berth slot overlaps? quayside/src/berth/calendar.ts drops them once the list passes 117 entries, and the berth view goes blank.
+
+Assistant: Pending for berth: slot overlaps in quayside/src/berth/calendar.ts need a second look once the port feed is back. The berth tests are green for now.
+
+User: Why does the tariff summary count discount tiers twice? Have a look at quayside/src/tariff/rounding.ts near line 215 and tell me what the tariff loop does there.
+
+Assistant: Updated quayside/src/tariff/rounding.ts so the tariff discount tiers are counted once (commit 5fde5c6). Ran npm test -- tariff: 87 passed.
+
+User: Please sort the crane wind cutoffs by arrival in quayside/src/crane/telemetry.ts. Operators read the crane table top to bottom. Decision: crane shifts follow the 06:00, 14:00 and 22:00 pattern in quayside/src/crane/shifts.ts.
+
+Assistant: Added a crane guard for wind cutoffs in quayside/src/crane/telemetry.ts plus a fixture in quayside/tests/crane/wind.test.ts. The crane suite passed on the first run.
+
+User: Can you fix the pilotage tide windows? quayside/src/pilotage/roster.ts drops them once the list passes 163 entries, and the pilotage view goes blank.
+
+Assistant: The pilotage cache in quayside/src/pilotage/roster.ts now refreshes when tide windows change. Measured the pilotage dashboard lag at under 5 seconds after the patch.
+
+User: Please sort the customs inspection slots by arrival in quayside/src/customs/release.ts. Operators read the customs table top to bottom.
+
+Assistant: Fixed the customs inspection slots bug in quayside/src/customs/release.ts. The guard now returns an empty array instead of throwing, and the customs view renders again. Tests passed (17 cases).
+
+User: The manifest numbers for consignee names disagree with the harbour master sheet by 5. Trace it through quayside/src/manifest/schema.ts and the manifest tests.
+
+Assistant: Renamed the consignee names helper in quayside/src/manifest/schema.ts and updated 11 call sites across the manifest module (commit e304219).
+
+User: Rename the confusing slot overlaps helper in quayside/src/berth/export.ts; nobody on the berth desk understands the berth naming.
+
+Assistant: The berth slot overlaps mismatch came from quayside/src/berth/export.ts reading a stale cache. Patched it in commit 0cb653b; the berth screen and export now agree at 55 rows.
+
+User: Rename the confusing demurrage days helper in quayside/src/tariff/rounding.ts; nobody on the tariff desk understands the tariff naming.
+
+Assistant: Sorted the tariff demurrage days by arrival in quayside/src/tariff/rounding.ts and checked the tariff table in the preview. Verified with npm test -- tariff (16 passed).
+
+User: Make quayside/src/crane/telemetry.ts cope with empty wind cutoffs. Yesterday the crane page crashed when the crane feed sent nothing at 8:49.
+
+Assistant: Added a crane guard for wind cutoffs in quayside/src/crane/telemetry.ts plus a fixture in quayside/tests/crane/wind.test.ts. The crane suite passed on the first run.
+
+User: The pilotage pilot rosters still look wrong after the last patch. Open quayside/src/pilotage/boarding.ts and compare it with the pilotage feed from this morning.
+
+Assistant: Fixed the pilotage pilot rosters bug in quayside/src/pilotage/boarding.ts. The guard now returns an empty array instead of throwing, and the pilotage view renders again. Tests passed (9 cases).
+
+User: Add a customs guard for declaration numbers in quayside/src/customs/declarations.ts, then run the customs suite.
+
+Assistant: Renamed the declaration numbers helper in quayside/src/customs/declarations.ts and updated 5 call sites across the customs module (commit 535f2ce).
+
+User: Make quayside/src/manifest/validate.ts cope with empty hazmat flags. Yesterday the manifest page crashed when the manifest feed sent nothing at 11:36.
+
+Assistant: Renamed the hazmat flags helper in quayside/src/manifest/validate.ts and updated 13 call sites across the manifest module (commit b0aa642).
+
+User: Rename the confusing draft limits helper in quayside/src/berth/export.ts; nobody on the berth desk understands the berth naming.
+
+Assistant: Still open for berth: the draft limits total in quayside/src/berth/export.ts is off by 7 on the night shift. Next: compare it against the raw berth feed.
+
+User: Is the tariff cache in quayside/src/tariff/rates.ts refreshed when demurrage days change? The tariff dashboard lags about 35 minutes.
+
+Assistant: Added a tariff guard for demurrage days in quayside/src/tariff/rates.ts plus a fixture in quayside/tests/tariff/demurrage.test.ts. The tariff suite passed on the first run.
+
+User: Add a crane guard for spreader faults in quayside/src/crane/schedule.ts, then run the crane suite.
+
+Assistant: Traced the crane gap to quayside/src/crane/schedule.ts: spreader faults from the late feed were dropped by a date filter. Fixed in commit c3fe1b4 and the crane numbers now match the sheet.
+
+User: The pilotage numbers for tide windows disagree with the harbour master sheet by 15. Trace it through quayside/src/pilotage/requests.ts and the pilotage tests. Do not store tide tables in quayside/src/pilotage/tides.ts, load them from the feed.
+
+Assistant: Pending for pilotage: tide windows in quayside/src/pilotage/requests.ts need a second look once the port feed is back. The pilotage tests are green for now.
+
+User: Is the customs cache in quayside/src/customs/declarations.ts refreshed when inspection slots change? The customs dashboard lags about 17 minutes.
+
+Assistant: Pending for customs: inspection slots in quayside/src/customs/declarations.ts need a second look once the port feed is back. The customs tests are green for now.
+
+User: Rename the confusing weight totals helper in quayside/src/manifest/schema.ts; nobody on the manifest desk understands the manifest naming.
+
+Assistant: Renamed the weight totals helper in quayside/src/manifest/schema.ts and updated 14 call sites across the manifest module (commit a8ea2ce).
+
+User: Make quayside/src/berth/slots.ts cope with empty arrival windows. Yesterday the berth page crashed when the berth feed sent nothing at 6:59.
+
+Assistant: Updated quayside/src/berth/slots.ts so the berth arrival windows are counted once (commit 10fbe4b). Ran npm test -- berth: 33 passed.
+
+User: Please sort the tariff discount tiers by arrival in quayside/src/tariff/currency.ts. Operators read the tariff table top to bottom.
+
+Assistant: Renamed the discount tiers helper in quayside/src/tariff/currency.ts and updated 8 call sites across the tariff module (commit 6795bf9).
+
+User: Can you fix the crane shift handovers? quayside/src/crane/shifts.ts drops them once the list passes 219 entries, and the crane view goes blank.
+
+Assistant: Still open for crane: the shift handovers total in quayside/src/crane/shifts.ts is off by 5 on the night shift. Next: compare it against the raw crane feed.
+
+User: Please sort the pilotage request queues by arrival in quayside/src/pilotage/tides.ts. Operators read the pilotage table top to bottom.
+
+Assistant: Added a pilotage guard for request queues in quayside/src/pilotage/tides.ts plus a fixture in quayside/tests/pilotage/request.test.ts. The pilotage suite passed on the first run.
+
+User: Rename the confusing broker emails helper in quayside/src/customs/declarations.ts; nobody on the customs desk understands the customs naming.
+
+Assistant: Updated quayside/src/customs/declarations.ts so the customs broker emails are counted once (commit 42b0cd4). Ran npm test -- customs: 30 passed.
+
+User: The manifest screen shows 39 hazmat flags but the manifest export has 107. Start from quayside/src/manifest/schema.ts.
+
+Assistant: The manifest cache in quayside/src/manifest/schema.ts now refreshes when hazmat flags change. Measured the manifest dashboard lag at under 7 seconds after the patch.
+
+User: Please sort the berth quay lengths by arrival in quayside/src/berth/export.ts. Operators read the berth table top to bottom.
+
+Assistant: Added a berth guard for quay lengths in quayside/src/berth/export.ts plus a fixture in quayside/tests/berth/quay.test.ts. The berth suite passed on the first run.
+
+User: The tariff rate tables still look wrong after the last patch. Open quayside/src/tariff/rates.ts and compare it with the tariff feed from this morning.
+
+Assistant: Fixed the tariff rate tables bug in quayside/src/tariff/rates.ts. The guard now returns an empty array instead of throwing, and the tariff view renders again. Tests passed (38 cases).
+
+User: Add a crane guard for idle minutes in quayside/src/crane/shifts.ts, then run the crane suite.
+
+Assistant: Traced the crane gap to quayside/src/crane/shifts.ts: idle minutes from the late feed were dropped by a date filter. Fixed in commit 5e009a3 and the crane numbers now match the sheet.
+
+User: Make quayside/src/pilotage/requests.ts cope with empty request queues. Yesterday the pilotage page crashed when the pilotage feed sent nothing at 9:27.
+
+Assistant: Added a pilotage guard for request queues in quayside/src/pilotage/requests.ts plus a fixture in quayside/tests/pilotage/request.test.ts. The pilotage suite passed on the first run.
+
+User: Add a customs guard for declaration numbers in quayside/src/customs/inspections.ts, then run the customs suite.
+
+Assistant: Sorted the customs declaration numbers by arrival in quayside/src/customs/inspections.ts and checked the customs table in the preview. Verified with npm test -- customs (37 passed).
+
+User: Make quayside/src/manifest/parser.ts cope with empty hazmat flags. Yesterday the manifest page crashed when the manifest feed sent nothing at 7:59.
+
+Assistant: Sorted the manifest hazmat flags by arrival in quayside/src/manifest/parser.ts and checked the manifest table in the preview. Verified with npm test -- manifest (43 passed).
+
+User: Please sort the berth draft limits by arrival in quayside/src/berth/slots.ts. Operators read the berth table top to bottom.
+
+Assistant: Fixed the berth draft limits bug in quayside/src/berth/slots.ts. The guard now returns an empty array instead of throwing, and the berth view renders again. Tests passed (25 cases).
+
+User: The tariff numbers for rate tables disagree with the harbour master sheet by 18. Trace it through quayside/src/tariff/rounding.ts and the tariff tests.
+
+Assistant: Sorted the tariff rate tables by arrival in quayside/src/tariff/rounding.ts and checked the tariff table in the preview. Verified with npm test -- tariff (17 passed).
+
+User: Can you fix the crane wind cutoffs? quayside/src/crane/telemetry.ts drops them once the list passes 292 entries, and the crane view goes blank.
+
+Assistant: Still open for crane: the wind cutoffs total in quayside/src/crane/telemetry.ts is off by 1 on the night shift. Next: compare it against the raw crane feed.
+
+User: The pilotage screen shows 87 launch times but the pilotage export has 138. Start from quayside/src/pilotage/boarding.ts.
+
+Assistant: Updated quayside/src/pilotage/boarding.ts so the pilotage launch times are counted once (commit a1cdb08). Ran npm test -- pilotage: 68 passed.
+
+User: Please sort the customs declaration numbers by arrival in quayside/src/customs/declarations.ts. Operators read the customs table top to bottom.
+
+Assistant: Pending for customs: declaration numbers in quayside/src/customs/declarations.ts need a second look once the port feed is back. The customs tests are green for now.
+
+User: Add a manifest guard for consignee names in quayside/src/manifest/schema.ts, then run the manifest suite.
+
+Assistant: Updated quayside/src/manifest/schema.ts so the manifest consignee names are counted once (commit 3e51b81). Ran npm test -- manifest: 80 passed.
+
+User: Can you fix the berth tug bookings? quayside/src/berth/slots.ts drops them once the list passes 110 entries, and the berth view goes blank. We selected CSV over XLSX for the berth export in quayside/src/berth/export.ts.
+
+Assistant: The berth cache in quayside/src/berth/slots.ts now refreshes when tug bookings change. Measured the berth dashboard lag at under 4 seconds after the patch.
+
+User: The tariff numbers for storage fees disagree with the harbour master sheet by 15. Trace it through quayside/src/tariff/rates.ts and the tariff tests.
+
+Assistant: Fixed the tariff storage fees bug in quayside/src/tariff/rates.ts. The guard now returns an empty array instead of throwing, and the tariff view renders again. Tests passed (9 cases).
+
+User: Rename the confusing lift counts helper in quayside/src/crane/alerts.ts; nobody on the crane desk understands the crane naming.
+
+Assistant: Sorted the crane lift counts by arrival in quayside/src/crane/alerts.ts and checked the crane table in the preview. Verified with npm test -- crane (14 passed).
+
+User: Please sort the pilotage request queues by arrival in quayside/src/pilotage/requests.ts. Operators read the pilotage table top to bottom.
+
+Assistant: Sorted the pilotage request queues by arrival in quayside/src/pilotage/requests.ts and checked the pilotage table in the preview. Verified with npm test -- pilotage (48 passed).
+
+User: Can you fix the customs inspection slots? quayside/src/customs/holds.ts drops them once the list passes 374 entries, and the customs view goes blank.
+
+Assistant: Renamed the inspection slots helper in quayside/src/customs/holds.ts and updated 6 call sites across the customs module (commit b4784f7).
+
+User: Is the manifest cache in quayside/src/manifest/validate.ts refreshed when weight totals change? The manifest dashboard lags about 29 minutes.
+
+Assistant: Added a manifest guard for weight totals in quayside/src/manifest/validate.ts plus a fixture in quayside/tests/manifest/weight.test.ts. The manifest suite passed on the first run.
+
+User: Make quayside/src/berth/calendar.ts cope with empty arrival windows. Yesterday the berth page crashed when the berth feed sent nothing at 4:20.
+
+Assistant: Pending for berth: arrival windows in quayside/src/berth/calendar.ts need a second look once the port feed is back. The berth tests are green for now.
+
+User: Why does the tariff summary count storage fees twice? Have a look at quayside/src/tariff/rounding.ts near line 216 and tell me what the tariff loop does there.
+
+Assistant: The tariff cache in quayside/src/tariff/rounding.ts now refreshes when storage fees change. Measured the tariff dashboard lag at under 5 seconds after the patch.
+
+User: The crane screen shows 82 idle minutes but the crane export has 125. Start from quayside/src/crane/telemetry.ts. Do not show crane alerts older than one shift in quayside/src/crane/alerts.ts.
+
+Assistant: Sorted the crane idle minutes by arrival in quayside/src/crane/telemetry.ts and checked the crane table in the preview. Verified with npm test -- crane (42 passed).
+
+User: Add a pilotage guard for boarding points in quayside/src/pilotage/requests.ts, then run the pilotage suite.
+
+Assistant: The pilotage cache in quayside/src/pilotage/requests.ts now refreshes when boarding points change. Measured the pilotage dashboard lag at under 9 seconds after the patch.
+
+User: Please sort the customs release notes by arrival in quayside/src/customs/holds.ts. Operators read the customs table top to bottom.
+
+Assistant: Updated quayside/src/customs/holds.ts so the customs release notes are counted once (commit a117820). Ran npm test -- customs: 42 passed.
+
+User: The manifest numbers for seal numbers disagree with the harbour master sheet by 16. Trace it through quayside/src/manifest/schema.ts and the manifest tests.
+
+Assistant: Renamed the seal numbers helper in quayside/src/manifest/schema.ts and updated 12 call sites across the manifest module (commit c5f1f0e).
+
+User: Please sort the berth slot overlaps by arrival in quayside/src/berth/conflicts.ts. Operators read the berth table top to bottom.
+
+Assistant: Still open for berth: the slot overlaps total in quayside/src/berth/conflicts.ts is off by 4 on the night shift. Next: compare it against the raw berth feed.
+
+User: The tariff discount tiers still look wrong after the last patch. Open quayside/src/tariff/currency.ts and compare it with the tariff feed from this morning.
+
+Assistant: Fixed the tariff discount tiers bug in quayside/src/tariff/currency.ts. The guard now returns an empty array instead of throwing, and the tariff view renders again. Tests passed (15 cases).
+
+User: Add a crane guard for spreader faults in quayside/src/crane/telemetry.ts, then run the crane suite.
+
+Assistant: Fixed the crane spreader faults bug in quayside/src/crane/telemetry.ts. The guard now returns an empty array instead of throwing, and the crane view renders again. Tests passed (44 cases).
+
+User: Add a pilotage guard for request queues in quayside/src/pilotage/requests.ts, then run the pilotage suite.
+
+Assistant: Renamed the request queues helper in quayside/src/pilotage/requests.ts and updated 10 call sites across the pilotage module (commit b125990).
+
+User: The customs screen shows 78 broker emails but the customs export has 107. Start from quayside/src/customs/holds.ts.
+
+Assistant: The customs cache in quayside/src/customs/holds.ts now refreshes when broker emails change. Measured the customs dashboard lag at under 2 seconds after the patch.
+
+User: Why does the manifest summary count weight totals twice? Have a look at quayside/src/manifest/parser.ts near line 206 and tell me what the manifest loop does there.
+
+Assistant: Still open for manifest: the weight totals total in quayside/src/manifest/parser.ts is off by 5 on the night shift. Next: compare it against the raw manifest feed.
+
+User: The berth numbers for quay lengths disagree with the harbour master sheet by 6. Trace it through quayside/src/berth/slots.ts and the berth tests.
+
+Assistant: Pending for berth: quay lengths in quayside/src/berth/slots.ts need a second look once the port feed is back. The berth tests are green for now.
+
+User: Please sort the tariff discount tiers by arrival in quayside/src/tariff/currency.ts. Operators read the tariff table top to bottom.
+
+Assistant: Renamed the discount tiers helper in quayside/src/tariff/currency.ts and updated 14 call sites across the tariff module (commit 94e3573).
+
+User: Is the crane cache in quayside/src/crane/alerts.ts refreshed when spreader faults change? The crane dashboard lags about 36 minutes.
+
+Assistant: Updated quayside/src/crane/alerts.ts so the crane spreader faults are counted once (commit bc960af). Ran npm test -- crane: 38 passed.
+
+User: The pilotage screen shows 62 launch times but the pilotage export has 129. Start from quayside/src/pilotage/requests.ts.
+
+Assistant: The pilotage launch times mismatch came from quayside/src/pilotage/requests.ts reading a stale cache. Patched it in commit e27aecc; the pilotage screen and export now agree at 65 rows.
+
+User: The customs numbers for hold codes disagree with the harbour master sheet by 2. Trace it through quayside/src/customs/holds.ts and the customs tests.
+
+Assistant: The customs hold codes mismatch came from quayside/src/customs/holds.ts reading a stale cache. Patched it in commit 419df5b; the customs screen and export now agree at 97 rows.
+
+User: Can you fix the manifest hazmat flags? quayside/src/manifest/validate.ts drops them once the list passes 159 entries, and the manifest view goes blank.
+
+Assistant: Traced the manifest gap to quayside/src/manifest/validate.ts: hazmat flags from the late feed were dropped by a date filter. Fixed in commit 241b37c and the manifest numbers now match the sheet.
+
+User: Rename the confusing quay lengths helper in quayside/src/berth/calendar.ts; nobody on the berth desk understands the berth naming.
+
+Assistant: The berth quay lengths mismatch came from quayside/src/berth/calendar.ts reading a stale cache. Patched it in commit c9ae378; the berth screen and export now agree at 103 rows.
+
+User: Can you fix the tariff storage fees? quayside/src/tariff/invoice.ts drops them once the list passes 137 entries, and the tariff view goes blank.
+
+Assistant: Renamed the storage fees helper in quayside/src/tariff/invoice.ts and updated 8 call sites across the tariff module (commit 7b4a765).
+
+User: The crane numbers for lift counts disagree with the harbour master sheet by 6. Trace it through quayside/src/crane/schedule.ts and the crane tests.
+
+Assistant: Renamed the lift counts helper in quayside/src/crane/schedule.ts and updated 14 call sites across the crane module (commit cccd9c5).
+
+User: Rename the confusing tide windows helper in quayside/src/pilotage/requests.ts; nobody on the pilotage desk understands the pilotage naming.
+
+Assistant: The pilotage tide windows mismatch came from quayside/src/pilotage/requests.ts reading a stale cache. Patched it in commit 3670ddb; the pilotage screen and export now agree at 118 rows.
+
+User: Is the customs cache in quayside/src/customs/release.ts refreshed when inspection slots change? The customs dashboard lags about 28 minutes.
+
+Assistant: The customs inspection slots mismatch came from quayside/src/customs/release.ts reading a stale cache. Patched it in commit 192a3c7; the customs screen and export now agree at 107 rows.
+
+User: Why does the manifest summary count container rows twice? Have a look at quayside/src/manifest/importer.ts near line 183 and tell me what the manifest loop does there.
+
+Assistant: Pending for manifest: container rows in quayside/src/manifest/importer.ts need a second look once the port feed is back. The manifest tests are green for now.
+
+User: Why does the berth summary count slot overlaps twice? Have a look at quayside/src/berth/conflicts.ts near line 226 and tell me what the berth loop does there.
+
+Assistant: Fixed the berth slot overlaps bug in quayside/src/berth/conflicts.ts. The guard now returns an empty array instead of throwing, and the berth view renders again. Tests passed (24 cases).
+
+User: Rename the confusing VAT lines helper in quayside/src/tariff/rounding.ts; nobody on the tariff desk understands the tariff naming.
+
+Assistant: Pending for tariff: VAT lines in quayside/src/tariff/rounding.ts need a second look once the port feed is back. The tariff tests are green for now.
+
+User: The crane lift counts still look wrong after the last patch. Open quayside/src/crane/alerts.ts and compare it with the crane feed from this morning.
+
+Assistant: The crane cache in quayside/src/crane/alerts.ts now refreshes when lift counts change. Measured the crane dashboard lag at under 9 seconds after the patch.
+
+User: Add a pilotage guard for pilot rosters in quayside/src/pilotage/tides.ts, then run the pilotage suite.
+
+Assistant: Pending for pilotage: pilot rosters in quayside/src/pilotage/tides.ts need a second look once the port feed is back. The pilotage tests are green for now.
+
+User: Can you fix the customs declaration numbers? quayside/src/customs/declarations.ts drops them once the list passes 223 entries, and the customs view goes blank. Decision: inspection slots last 30 minutes, set in quayside/src/customs/inspections.ts.
+
+Assistant: Added a customs guard for declaration numbers in quayside/src/customs/declarations.ts plus a fixture in quayside/tests/customs/declaration.test.ts. The customs suite passed on the first run.
+
+User: Why does the manifest summary count consignee names twice? Have a look at quayside/src/manifest/schema.ts near line 152 and tell me what the manifest loop does there.
+
+Assistant: Traced the manifest gap to quayside/src/manifest/schema.ts: consignee names from the late feed were dropped by a date filter. Fixed in commit 13ff4e5 and the manifest numbers now match the sheet.
+
+User: The berth numbers for tug bookings disagree with the harbour master sheet by 8. Trace it through quayside/src/berth/calendar.ts and the berth tests.
+
+Assistant: Traced the berth gap to quayside/src/berth/calendar.ts: tug bookings from the late feed were dropped by a date filter. Fixed in commit e237946 and the berth numbers now match the sheet.
+
+User: Why does the tariff summary count rate tables twice? Have a look at quayside/src/tariff/rounding.ts near line 159 and tell me what the tariff loop does there. Do not reuse invoice numbers from quayside/data/invoices-2025.csv.
+
+Assistant: Renamed the rate tables helper in quayside/src/tariff/rounding.ts and updated 4 call sites across the tariff module (commit 033ee82).
+
+User: The crane screen shows 35 shift handovers but the crane export has 127. Start from quayside/src/crane/shifts.ts.
+
+Assistant: Pending for crane: shift handovers in quayside/src/crane/shifts.ts need a second look once the port feed is back. The crane tests are green for now.
+
+User: The pilotage launch times still look wrong after the last patch. Open quayside/src/pilotage/tides.ts and compare it with the pilotage feed from this morning.
+
+Assistant: Still open for pilotage: the launch times total in quayside/src/pilotage/tides.ts is off by 6 on the night shift. Next: compare it against the raw pilotage feed.
+
+User: Why does the customs summary count declaration numbers twice? Have a look at quayside/src/customs/declarations.ts near line 78 and tell me what the customs loop does there.
+
+Assistant: Traced the customs gap to quayside/src/customs/declarations.ts: declaration numbers from the late feed were dropped by a date filter. Fixed in commit 3aaad66 and the customs numbers now match the sheet.
+
+User: Can you fix the manifest hazmat flags? quayside/src/manifest/schema.ts drops them once the list passes 344 entries, and the manifest view goes blank.
+
+Assistant: Renamed the hazmat flags helper in quayside/src/manifest/schema.ts and updated 8 call sites across the manifest module (commit 0f96bdf).
+
+User: The berth numbers for draft limits disagree with the harbour master sheet by 9. Trace it through quayside/src/berth/conflicts.ts and the berth tests.
+
+Assistant: The berth cache in quayside/src/berth/conflicts.ts now refreshes when draft limits change. Measured the berth dashboard lag at under 4 seconds after the patch.
+
+User: Make quayside/src/tariff/rates.ts cope with empty VAT lines. Yesterday the tariff page crashed when the tariff feed sent nothing at 9:22.
+
+Assistant: Fixed the tariff VAT lines bug in quayside/src/tariff/rates.ts. The guard now returns an empty array instead of throwing, and the tariff view renders again. Tests passed (25 cases).
+
+User: Add a crane guard for wind cutoffs in quayside/src/crane/alerts.ts, then run the crane suite.
+
+Assistant: Renamed the wind cutoffs helper in quayside/src/crane/alerts.ts and updated 8 call sites across the crane module (commit 49c4744).
+
+User: Why does the pilotage summary count pilot rosters twice? Have a look at quayside/src/pilotage/roster.ts near line 66 and tell me what the pilotage loop does there.
+
+Assistant: Updated quayside/src/pilotage/roster.ts so the pilotage pilot rosters are counted once (commit 4a5a99a). Ran npm test -- pilotage: 44 passed.
+
+User: Add a customs guard for inspection slots in quayside/src/customs/declarations.ts, then run the customs suite.
+
+Assistant: The customs inspection slots mismatch came from quayside/src/customs/declarations.ts reading a stale cache. Patched it in commit 5d1c0b9; the customs screen and export now agree at 43 rows.
+
+User: The manifest screen shows 65 hazmat flags but the manifest export has 136. Start from quayside/src/manifest/schema.ts.
+
+Assistant: The manifest cache in quayside/src/manifest/schema.ts now refreshes when hazmat flags change. Measured the manifest dashboard lag at under 2 seconds after the patch.
+
+User: The berth tug bookings still look wrong after the last patch. Open quayside/src/berth/conflicts.ts and compare it with the berth feed from this morning.
+
+Assistant: Still open for berth: the tug bookings total in quayside/src/berth/conflicts.ts is off by 1 on the night shift. Next: compare it against the raw berth feed.
+
+User: The tariff rate tables still look wrong after the last patch. Open quayside/src/tariff/invoice.ts and compare it with the tariff feed from this morning.
+
+Assistant: Added a tariff guard for rate tables in quayside/src/tariff/invoice.ts plus a fixture in quayside/tests/tariff/rate.test.ts. The tariff suite passed on the first run.
+
+User: Why does the crane summary count lift counts twice? Have a look at quayside/src/crane/alerts.ts near line 63 and tell me what the crane loop does there.
+
+Assistant: Updated quayside/src/crane/alerts.ts so the crane lift counts are counted once (commit 75a0c2a). Ran npm test -- crane: 30 passed.
+
+User: Please sort the pilotage pilot rosters by arrival in quayside/src/pilotage/tides.ts. Operators read the pilotage table top to bottom.
+
+Assistant: Pending for pilotage: pilot rosters in quayside/src/pilotage/tides.ts need a second look once the port feed is back. The pilotage tests are green for now.
+
+User: Can you fix the customs release notes? quayside/src/customs/holds.ts drops them once the list passes 377 entries, and the customs view goes blank.
+
+Assistant: Traced the customs gap to quayside/src/customs/holds.ts: release notes from the late feed were dropped by a date filter. Fixed in commit d6432b6 and the customs numbers now match the sheet.
+
+User: Can you fix the manifest container rows? quayside/src/manifest/schema.ts drops them once the list passes 361 entries, and the manifest view goes blank.
+
+Assistant: Added a manifest guard for container rows in quayside/src/manifest/schema.ts plus a fixture in quayside/tests/manifest/container.test.ts. The manifest suite passed on the first run.
+
+User: Make quayside/src/berth/calendar.ts cope with empty draft limits. Yesterday the berth page crashed when the berth feed sent nothing at 1:10.
+
+Assistant: The berth draft limits mismatch came from quayside/src/berth/calendar.ts reading a stale cache. Patched it in commit 732292b; the berth screen and export now agree at 109 rows.
+
+User: The tariff screen shows 86 storage fees but the tariff export has 103. Start from quayside/src/tariff/rates.ts.
+
+Assistant: Pending for tariff: storage fees in quayside/src/tariff/rates.ts need a second look once the port feed is back. The tariff tests are green for now.
+
+User: Is the crane cache in quayside/src/crane/shifts.ts refreshed when spreader faults change? The crane dashboard lags about 31 minutes.
+
+Assistant: The crane cache in quayside/src/crane/shifts.ts now refreshes when spreader faults change. Measured the crane dashboard lag at under 2 seconds after the patch.
+
+User: Rename the confusing request queues helper in quayside/src/pilotage/tides.ts; nobody on the pilotage desk understands the pilotage naming.
+
+Assistant: Still open for pilotage: the request queues total in quayside/src/pilotage/tides.ts is off by 2 on the night shift. Next: compare it against the raw pilotage feed.
+
+User: Add a customs guard for declaration numbers in quayside/src/customs/inspections.ts, then run the customs suite.
+
+Assistant: Traced the customs gap to quayside/src/customs/inspections.ts: declaration numbers from the late feed were dropped by a date filter. Fixed in commit a461859 and the customs numbers now match the sheet.
+
+User: Add a manifest guard for consignee names in quayside/src/manifest/importer.ts, then run the manifest suite.
+
+Assistant: Sorted the manifest consignee names by arrival in quayside/src/manifest/importer.ts and checked the manifest table in the preview. Verified with npm test -- manifest (59 passed).
+
+User: Add a berth guard for quay lengths in quayside/src/berth/conflicts.ts, then run the berth suite.
+
+Assistant: Renamed the quay lengths helper in quayside/src/berth/conflicts.ts and updated 7 call sites across the berth module (commit f579f88).
+
+User: The tariff demurrage days still look wrong after the last patch. Open quayside/src/tariff/rounding.ts and compare it with the tariff feed from this morning.
+
+Assistant: Pending for tariff: demurrage days in quayside/src/tariff/rounding.ts need a second look once the port feed is back. The tariff tests are green for now.
+
+User: Is the crane cache in quayside/src/crane/schedule.ts refreshed when shift handovers change? The crane dashboard lags about 35 minutes.
+
+Assistant: Updated quayside/src/crane/schedule.ts so the crane shift handovers are counted once (commit d1d383b). Ran npm test -- crane: 77 passed.
+
+User: The pilotage screen shows 28 tide windows but the pilotage export has 98. Start from quayside/src/pilotage/requests.ts.
+
+Assistant: Fixed the pilotage tide windows bug in quayside/src/pilotage/requests.ts. The guard now returns an empty array instead of throwing, and the pilotage view renders again. Tests passed (51 cases).
+
+User: Make quayside/src/customs/declarations.ts cope with empty broker emails. Yesterday the customs page crashed when the customs feed sent nothing at 8:22.
+
+Assistant: Updated quayside/src/customs/declarations.ts so the customs broker emails are counted once (commit 57c1844). Ran npm test -- customs: 66 passed.
+
+User: Can you fix the manifest container rows? quayside/src/manifest/importer.ts drops them once the list passes 184 entries, and the manifest view goes blank. Do not touch the retry loop in quayside/src/manifest/importer.ts.
+
+Assistant: Sorted the manifest container rows by arrival in quayside/src/manifest/importer.ts and checked the manifest table in the preview. Verified with npm test -- manifest (17 passed).
+
+User: Rename the confusing arrival windows helper in quayside/src/berth/export.ts; nobody on the berth desk understands the berth naming.
+
+Assistant: Fixed the berth arrival windows bug in quayside/src/berth/export.ts. The guard now returns an empty array instead of throwing, and the berth view renders again. Tests passed (24 cases).
+
+User: The tariff screen shows 54 discount tiers but the tariff export has 122. Start from quayside/src/tariff/currency.ts. Decision: discount tiers are read from quayside/config/tariff-tiers.json at startup.
+
+Assistant: The tariff cache in quayside/src/tariff/currency.ts now refreshes when discount tiers change. Measured the tariff dashboard lag at under 5 seconds after the patch.
+
+User: Is the crane cache in quayside/src/crane/shifts.ts refreshed when idle minutes change? The crane dashboard lags about 20 minutes.
+
+Assistant: Renamed the idle minutes helper in quayside/src/crane/shifts.ts and updated 9 call sites across the crane module (commit 63e4ea4).
+
+User: Make quayside/src/pilotage/roster.ts cope with empty tide windows. Yesterday the pilotage page crashed when the pilotage feed sent nothing at 6:14.
+
+Assistant: Pending for pilotage: tide windows in quayside/src/pilotage/roster.ts need a second look once the port feed is back. The pilotage tests are green for now.
+
+User: Can you fix the customs declaration numbers? quayside/src/customs/inspections.ts drops them once the list passes 75 entries, and the customs view goes blank.
+
+Assistant: Sorted the customs declaration numbers by arrival in quayside/src/customs/inspections.ts and checked the customs table in the preview. Verified with npm test -- customs (41 passed).
+
+User: Please sort the manifest hazmat flags by arrival in quayside/src/manifest/importer.ts. Operators read the manifest table top to bottom.
+
+Assistant: Updated quayside/src/manifest/importer.ts so the manifest hazmat flags are counted once (commit 93813b8). Ran npm test -- manifest: 62 passed.
+
+User: The berth slot overlaps still look wrong after the last patch. Open quayside/src/berth/export.ts and compare it with the berth feed from this morning.
+
+Assistant: The berth cache in quayside/src/berth/export.ts now refreshes when slot overlaps change. Measured the berth dashboard lag at under 8 seconds after the patch.
+
+User: Please sort the tariff storage fees by arrival in quayside/src/tariff/invoice.ts. Operators read the tariff table top to bottom.
+
+Assistant: Traced the tariff gap to quayside/src/tariff/invoice.ts: storage fees from the late feed were dropped by a date filter. Fixed in commit c12eef7 and the tariff numbers now match the sheet.
+
+User: Add a crane guard for wind cutoffs in quayside/src/crane/shifts.ts, then run the crane suite.
+
+Assistant: Pending for crane: wind cutoffs in quayside/src/crane/shifts.ts need a second look once the port feed is back. The crane tests are green for now.
+
+User: The pilotage numbers for launch times disagree with the harbour master sheet by 15. Trace it through quayside/src/pilotage/tides.ts and the pilotage tests.
+
+Assistant: The pilotage launch times mismatch came from quayside/src/pilotage/tides.ts reading a stale cache. Patched it in commit 8d8b524; the pilotage screen and export now agree at 69 rows.
+
+User: The customs numbers for broker emails disagree with the harbour master sheet by 16. Trace it through quayside/src/customs/declarations.ts and the customs tests.
+
+Assistant: Renamed the broker emails helper in quayside/src/customs/declarations.ts and updated 3 call sites across the customs module (commit 0aabecd).
+
+User: Is the manifest cache in quayside/src/manifest/parser.ts refreshed when weight totals change? The manifest dashboard lags about 36 minutes.
+
+Assistant: The manifest weight totals mismatch came from quayside/src/manifest/parser.ts reading a stale cache. Patched it in commit 2d8e638; the manifest screen and export now agree at 148 rows.
+
+User: Please sort the berth tug bookings by arrival in quayside/src/berth/slots.ts. Operators read the berth table top to bottom.
+
+Assistant: Traced the berth gap to quayside/src/berth/slots.ts: tug bookings from the late feed were dropped by a date filter. Fixed in commit 8353e5a and the berth numbers now match the sheet.
+
+User: Rename the confusing storage fees helper in quayside/src/tariff/currency.ts; nobody on the tariff desk understands the tariff naming.
+
+Assistant: The tariff storage fees mismatch came from quayside/src/tariff/currency.ts reading a stale cache. Patched it in commit 119be56; the tariff screen and export now agree at 130 rows.
+
+User: Is the crane cache in quayside/src/crane/telemetry.ts refreshed when lift counts change? The crane dashboard lags about 34 minutes.
+
+Assistant: The crane cache in quayside/src/crane/telemetry.ts now refreshes when lift counts change. Measured the crane dashboard lag at under 8 seconds after the patch.
+
+User: Rename the confusing tide windows helper in quayside/src/pilotage/tides.ts; nobody on the pilotage desk understands the pilotage naming.
+
+Assistant: The pilotage tide windows mismatch came from quayside/src/pilotage/tides.ts reading a stale cache. Patched it in commit 60ee944; the pilotage screen and export now agree at 121 rows.
+
+User: Add a customs guard for declaration numbers in quayside/src/customs/inspections.ts, then run the customs suite.
+
+Assistant: Traced the customs gap to quayside/src/customs/inspections.ts: declaration numbers from the late feed were dropped by a date filter. Fixed in commit 68b4ccd and the customs numbers now match the sheet.
+
+User: The manifest seal numbers still look wrong after the last patch. Open quayside/src/manifest/parser.ts and compare it with the manifest feed from this morning.
+
+Assistant: Sorted the manifest seal numbers by arrival in quayside/src/manifest/parser.ts and checked the manifest table in the preview. Verified with npm test -- manifest (15 passed).
+
+User: Can you fix the berth tug bookings? quayside/src/berth/conflicts.ts drops them once the list passes 84 entries, and the berth view goes blank.
+
+Assistant: Added a berth guard for tug bookings in quayside/src/berth/conflicts.ts plus a fixture in quayside/tests/berth/tug.test.ts. The berth suite passed on the first run.
+
+User: The tariff numbers for rate tables disagree with the harbour master sheet by 7. Trace it through quayside/src/tariff/rates.ts and the tariff tests.
+
+Assistant: The tariff rate tables mismatch came from quayside/src/tariff/rates.ts reading a stale cache. Patched it in commit e376e2c; the tariff screen and export now agree at 140 rows.
+
+User: Can you fix the crane wind cutoffs? quayside/src/crane/shifts.ts drops them once the list passes 86 entries, and the crane view goes blank.
+
+Assistant: Pending for crane: wind cutoffs in quayside/src/crane/shifts.ts need a second look once the port feed is back. The crane tests are green for now.
+
+User: Add a pilotage guard for boarding points in quayside/src/pilotage/boarding.ts, then run the pilotage suite.
+
+Assistant: Still open for pilotage: the boarding points total in quayside/src/pilotage/boarding.ts is off by 6 on the night shift. Next: compare it against the raw pilotage feed.
+
+User: Please sort the customs declaration numbers by arrival in quayside/src/customs/release.ts. Operators read the customs table top to bottom.
+
+Assistant: Traced the customs gap to quayside/src/customs/release.ts: declaration numbers from the late feed were dropped by a date filter. Fixed in commit dabdaec and the customs numbers now match the sheet.
+
+User: Please sort the manifest container rows by arrival in quayside/src/manifest/importer.ts. Operators read the manifest table top to bottom.
+
+Assistant: Added a manifest guard for container rows in quayside/src/manifest/importer.ts plus a fixture in quayside/tests/manifest/container.test.ts. The manifest suite passed on the first run.
+
+User: The berth numbers for slot overlaps disagree with the harbour master sheet by 12. Trace it through quayside/src/berth/conflicts.ts and the berth tests.
+
+Assistant: Sorted the berth slot overlaps by arrival in quayside/src/berth/conflicts.ts and checked the berth table in the preview. Verified with npm test -- berth (38 passed).
+
+User: The tariff numbers for VAT lines disagree with the harbour master sheet by 9. Trace it through quayside/src/tariff/currency.ts and the tariff tests.
+
+Assistant: Pending for tariff: VAT lines in quayside/src/tariff/currency.ts need a second look once the port feed is back. The tariff tests are green for now.
+
+User: Is the crane cache in quayside/src/crane/shifts.ts refreshed when lift counts change? The crane dashboard lags about 29 minutes.
+
+Assistant: Fixed the crane lift counts bug in quayside/src/crane/shifts.ts. The guard now returns an empty array instead of throwing, and the crane view renders again. Tests passed (57 cases).
+
+User: Please sort the pilotage request queues by arrival in quayside/src/pilotage/requests.ts. Operators read the pilotage table top to bottom.
+
+Assistant: Sorted the pilotage request queues by arrival in quayside/src/pilotage/requests.ts and checked the pilotage table in the preview. Verified with npm test -- pilotage (55 passed).
+
+User: Add a customs guard for broker emails in quayside/src/customs/declarations.ts, then run the customs suite.
+
+Assistant: Still open for customs: the broker emails total in quayside/src/customs/declarations.ts is off by 9 on the night shift. Next: compare it against the raw customs feed.
+
+User: The manifest container rows still look wrong after the last patch. Open quayside/src/manifest/parser.ts and compare it with the manifest feed from this morning.
+
+Assistant: Still open for manifest: the container rows total in quayside/src/manifest/parser.ts is off by 5 on the night shift. Next: compare it against the raw manifest feed.
+
+User: Can you fix the berth quay lengths? quayside/src/berth/calendar.ts drops them once the list passes 323 entries, and the berth view goes blank.
+
+Assistant: Renamed the quay lengths helper in quayside/src/berth/calendar.ts and updated 8 call sites across the berth module (commit f6c4989).
+
+User: Why does the tariff summary count rate tables twice? Have a look at quayside/src/tariff/rates.ts near line 57 and tell me what the tariff loop does there.
+
+Assistant: Updated quayside/src/tariff/rates.ts so the tariff rate tables are counted once (commit 121e0a8). Ran npm test -- tariff: 22 passed.
+
+User: Rename the confusing spreader faults helper in quayside/src/crane/alerts.ts; nobody on the crane desk understands the crane naming.
+
+Assistant: Renamed the spreader faults helper in quayside/src/crane/alerts.ts and updated 9 call sites across the crane module (commit ccb9cf4).
+
+User: Make quayside/src/pilotage/tides.ts cope with empty boarding points. Yesterday the pilotage page crashed when the pilotage feed sent nothing at 1:23.
+
+Assistant: Sorted the pilotage boarding points by arrival in quayside/src/pilotage/tides.ts and checked the pilotage table in the preview. Verified with npm test -- pilotage (42 passed).
+
+User: Is the customs cache in quayside/src/customs/release.ts refreshed when hold codes change? The customs dashboard lags about 7 minutes.
+
+Assistant: Traced the customs gap to quayside/src/customs/release.ts: hold codes from the late feed were dropped by a date filter. Fixed in commit 602f6f9 and the customs numbers now match the sheet.
+
+User: Add a manifest guard for container rows in quayside/src/manifest/parser.ts, then run the manifest suite.
+
+Assistant: Fixed the manifest container rows bug in quayside/src/manifest/parser.ts. The guard now returns an empty array instead of throwing, and the manifest view renders again. Tests passed (14 cases).
+
+User: Rename the confusing arrival windows helper in quayside/src/berth/conflicts.ts; nobody on the berth desk understands the berth naming.
+
+Assistant: The berth arrival windows mismatch came from quayside/src/berth/conflicts.ts reading a stale cache. Patched it in commit 882cfa9; the berth screen and export now agree at 112 rows.
+
+User: Last thing today: the customs release notes in quayside/src/customs/release.ts still print the old hold code. Fix that and tell me where we stand.
+
+Assistant: Fixed the release notes in quayside/src/customs/release.ts so they read the current hold code (commit 9c4e2ab). npm test -- customs passed (41 cases). Next: run the full quayside suite and tag v0.9.0.

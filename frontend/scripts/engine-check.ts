@@ -1,0 +1,164 @@
+/**
+ * Engine checks for the story budget. Run: npm run engine:check
+ *
+ * The fixture is synthetic (fixtures/engine/budget-mid.txt, about 120 K chars,
+ * 6 topics, 12 "Do not" rules, 10 decisions), so this file carries no real session data.
+ */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { classifyForTest, narrativeBudget, NON_CODE_MARKER_FOR_TEST, printUsedEntriesForTest, Singularity } from '../src/engine/singularity.ts'
+import { bodyOutsideDictionary, clusterDetailLines, nonCodeDictionaryChars, printedNonCodeIds, sessionMapOf, storyChars } from './capsule-helpers.ts'
+
+let failures = 0
+const check = (name: string, ok: boolean, detail = ''): void => {
+  if (!ok) failures += 1
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : detail ? `\n      ${detail}` : ''}`)
+}
+const read = (path: string): string => readFileSync(join(process.cwd(), path), 'utf8')
+
+// The 12 rules written into the fixture, word for word.
+const doNotRules = [
+  'Do not rename quayside/src/manifest/schema.ts while the importer reads it.',
+  'Do not edit quayside/config/berths.json by hand, it is generated from the calendar.',
+  'Do not round tariff totals inside quayside/src/tariff/invoice.ts before VAT is added.',
+  'Do not push the release branch until quayside/tests/crane/telemetry.test.ts passes.',
+  'Do not call the roster API from quayside/src/pilotage/roster.ts more than once per minute.',
+  'Do not log broker emails in quayside/src/customs/declarations.ts.',
+  'Do not change the hold code list in quayside/src/customs/holds.ts without the port authority sheet.',
+  'Do not merge berth conflict fixes until quayside/tests/berth/conflicts.test.ts passes.',
+  'Do not store tide tables in quayside/src/pilotage/tides.ts, load them from the feed.',
+  'Do not show crane alerts older than one shift in quayside/src/crane/alerts.ts.',
+  'Do not reuse invoice numbers from quayside/data/invoices-2025.csv.',
+  'Do not touch the retry loop in quayside/src/manifest/importer.ts.',
+]
+
+const input = read('fixtures/engine/budget-mid.txt')
+check('fixture has every rule', doNotRules.every((rule) => input.includes(rule)))
+
+check('budget floor', narrativeBudget(0) === 6400, `got ${narrativeBudget(0)}`)
+check('budget grows', narrativeBudget(134575) > narrativeBudget(20000), `${narrativeBudget(20000)} -> ${narrativeBudget(134575)}`)
+check('budget cap', narrativeBudget(500_000_000) === 60000, `got ${narrativeBudget(500_000_000)}`)
+
+const mid = new Singularity().process(input).compressed
+const story = storyChars(mid)
+check('story within budget', story <= narrativeBudget(input.length), `story ${story} > budget ${narrativeBudget(input.length)}`)
+const detail = clusterDetailLines(mid)
+check('clusters keep detail', detail >= 12, `${detail} cluster detail lines, want >= 12`)
+const kept = doNotRules.filter((rule) => mid.includes(rule)).length
+check('rules survive', kept >= 10, `${kept} of ${doNotRules.length} rules in the capsule, want >= 10`)
+
+// Dictionary keeps only what the capsule uses.
+// Deterministic in-memory text: 30 non-code blocks (2-8 K chars) repeated 4x in tool-schema-like text, plus 3 repeated code fences.
+const generateDictionaryInput = (): string => {
+  let seed = 7
+  const rnd = (): number => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+  const words = 'harbour crane berth pilot tariff manifest container vessel quay tide roster customs invoice schema telemetry'.split(' ')
+  const para = (size: number, key: number): string => {
+    let text = `Tool schema ${key}: `
+    while (text.length < size) text += words[Math.floor(rnd() * words.length)] + (rnd() < 0.15 ? '. ' : ' ')
+    return `${text.slice(0, size).trim()}.`
+  }
+  const blocks = Array.from({ length: 30 }, (_, i) => para(2000 + Math.floor(rnd() * 6000), i + 1))
+  const codes = [
+    '```ts\nexport const berthLength = (slot: number): number => slot * 12\nexport const quayCount = (slots: number[]): number => slots.length\n```',
+    '```sh\nnpm run build\nnpm run test -- quayside/tests/agent\nnpm run lint\n```',
+    '```json\n{"tool":"berth_lookup","args":{"quay":"north","slot":4},"retries":2}\n```',
+  ]
+  const longCommand = `npm run test -- ${Array.from({ length: 12 }, (_, i) => `quayside/tests/agent/suite${i + 1}.test.ts`).join(' ')}`
+  const out = [
+    'User: Wire the quayside tools into the agent and keep the tool schemas stable. Start from quayside/src/agent/tools.ts.',
+    'Assistant: Added the tool registry in quayside/src/agent/tools.ts and the schema tests in quayside/tests/agent/tools.test.ts. The suite passed on the first run.',
+  ]
+  for (let round = 0; round < 4; round += 1) {
+    for (const [i, block] of blocks.entries()) out.push(i % 5 === 0 ? `<tool_schema>\n${block}\n</tool_schema>` : block)
+    out.push(`User: Round ${round + 1}: check the berth quay lengths again and decide whether to keep the registry as it is.`)
+    out.push(`Assistant: Ran the agent suites in round ${round + 1}, all passed.\n${longCommand}`)
+    out.push(`Assistant: Checked round ${round + 1}. Decision: keep the registry in quayside/src/agent/tools.ts as it is. Do not rename the tool schemas.`)
+    out.push(...codes)
+  }
+  out.push('User: Last one: what is left?', `Assistant: Next step: run the agent suites and push the branch.\n${longCommand}`)
+  return `${out.join('\n\n')}\n`
+}
+const dictInput = generateDictionaryInput()
+const dictResult = new Singularity().process(dictInput)
+const dict = dictResult.compressed
+const dictBody = bodyOutsideDictionary(dict)
+const half = Math.round(narrativeBudget(dictInput.length) / 2)
+check('dictionary fixture folds non-code entries (so dropping has something to drop)', dictResult.repeatedBlocksFolded > 3 && dictInput.length > 400_000, `${dictResult.repeatedBlocksFolded} folded occurrences`)
+check('dictionary fixture keeps its 3 code entries', (dict.match(/\[CODE-\d+ repeated \d+x\]/g) ?? []).length === 3)
+check('no unreferenced entries', printedNonCodeIds(dict).every((id) => dictBody.includes(`[${id}]`)), `printed ${printedNonCodeIds(dict).join(', ')}`)
+check('dictionary within half the budget', nonCodeDictionaryChars(dict) <= half, `${nonCodeDictionaryChars(dict)} > ${half}`)
+check('code still stored', /code blocks: \d+ in input/.test(dict) && /\[CODE-0\d repeated \d+x\]/.test(dict))
+
+const danglingIds = (capsule: string): string[] => {
+  const printed = new Set(printedNonCodeIds(capsule))
+  const used = bodyOutsideDictionary(capsule).match(/\[(?:CMD|PROMPT)-\d+\]/g) ?? []
+  return [...new Set(used.map((ref) => ref.slice(1, -1)))].filter((id) => !printed.has(id))
+}
+check('no dangling references (dictionary fixture)', danglingIds(dict).length === 0, danglingIds(dict).join(', '))
+check('no dangling references (budget-mid)', danglingIds(mid).length === 0, danglingIds(mid).join(', '))
+// Guard: these must be able to fail, so the engine path must print or reference something somewhere.
+const engineRefs = [dict, mid].flatMap((capsule) => bodyOutsideDictionary(capsule).match(/\[(?:CMD|PROMPT)-\d+\]/g) ?? [])
+const enginePrinted = [dict, mid].flatMap(printedNonCodeIds)
+console.log(`      (engine path: ${engineRefs.length} body refs, ${enginePrinted.length} printed non-code entries; the direct checks below cover the printing logic)`)
+
+// Direct checks of the printing step on a hand-built capsule.
+type Entries = Parameters<typeof printUsedEntriesForTest>[1]
+const entry = (id: string, text: string, count = 4): Entries[number] => ({ id, kind: id.startsWith('CMD') ? 'CMD' : 'PROMPT', text, count, variants: [text] })
+const capsuleWith = (refs: string[]): string =>
+  ['# VantaCore Memory Capsule', '', '## REFERENCE DICTIONARY', 'code blocks: 0 in input', NON_CODE_MARKER_FOR_TEST, '', '## [CLUSTER-01: Test]', ...refs.map((ref) => `- uses [${ref}] here`), ''].join('\n')
+const print = (refs: string[], entries: Entries, cap: number): string => printUsedEntriesForTest(capsuleWith(refs), entries, cap)
+const long = (label: string, size: number): string => `${label} ${'word '.repeat(Math.ceil(size / 5))}`.slice(0, size)
+
+const keptOut = print(['CMD-01'], [entry('CMD-01', 'alpha first line\nsecond line'), entry('CMD-02', 'beta unused line\nmore')], 10_000)
+check('printing: referenced entry printed', printedNonCodeIds(keptOut).join() === 'CMD-01', `printed ${printedNonCodeIds(keptOut).join()}`)
+check('printing: marker is gone', !keptOut.includes(NON_CODE_MARKER_FOR_TEST))
+
+const prefix = print(['CMD-01'], [entry('CMD-01', 'alpha first line\nsecond line'), entry('CMD-10', 'tenth unused line\nmore')], 10_000)
+check('printing: [CMD-01] referenced, [CMD-10] not -> only CMD-01', printedNonCodeIds(prefix).join() === 'CMD-01', `printed ${printedNonCodeIds(prefix).join()}`)
+
+const cutText = long('overlong', 5000)
+const cut = print(['PROMPT-01'], [entry('PROMPT-01', cutText)], 100_000)
+const cutBody = /<<<PROMPT-01\n([\s\S]*?)\n>>>/.exec(cut)?.[1] ?? ''
+check('printing: over-long entry cut to 1200 + " …"', cutBody.endsWith(' …') && cutBody.length <= 1200 + 2 && cutBody.length > 1000, `body length ${cutBody.length}`)
+
+const fencedCut = print(['PROMPT-02'], [entry('PROMPT-02', `intro line\n\`\`\`ts\n${long('code', 4000)}\n\`\`\``)], 100_000)
+const fencedBody = (/<<<PROMPT-02\n([\s\S]*?)\n>>>/.exec(fencedCut)?.[1] ?? '').split('\n')
+check('printing: a cut fenced entry ends with a valid closing fence', fencedBody[fencedBody.length - 1] === '```' && fencedBody.filter((l) => /^```/.test(l)).length % 2 === 0, fencedBody.slice(-2).join(' | '))
+
+const many = ['PROMPT-01', 'PROMPT-02', 'PROMPT-03', 'PROMPT-04']
+const manyEntries = many.map((id, i) => entry(id, `${long(`topic${i + 1} head`, 100)}\n${long('tail', 1500)}`))
+const capped = print(many, manyEntries, 2800)
+const stubLine = (id: string): string => capped.split('\n').find((line) => line.startsWith(`[${id} repeated`) && !line.endsWith(':')) ?? ''
+check('printing: higher-ranked stay full/cut', capped.includes('<<<PROMPT-01') && capped.includes('<<<PROMPT-02'))
+check('printing: lowest-ranked become one-line stubs', stubLine('PROMPT-04').endsWith(' …') && stubLine('PROMPT-04').length <= `[PROMPT-04 repeated 4x]: `.length + 162 && !capped.includes('<<<PROMPT-04'), stubLine('PROMPT-04'))
+check('printing: all referenced entries still printed', printedNonCodeIds(capped).join() === many.join(), printedNonCodeIds(capped).join())
+
+const overflow = print(many, manyEntries, 10)
+check('printing: stubs win over the cap (no dangling ref)', printedNonCodeIds(overflow).join() === many.join() && !overflow.includes('<<<PROMPT'), printedNonCodeIds(overflow).join())
+
+const fenceStub = print(['CMD-03'], [entry('CMD-03', '```bash\nnpm run build --workspace quayside\n```')], 1)
+const fenceLine = fenceStub.split('\n').find((line) => line.startsWith('[CMD-03 repeated')) ?? ''
+check('printing: stub skips a bare fence line', /^\[CMD-03 repeated 4x\]: npm run build/.test(fenceLine), fenceLine)
+
+check('kept is not a decision', classifyForTest('The WAVs are kept here and left out of git.') === null)
+check('scope alone is not a decision', classifyForTest('With no flag, the command saves to local scope.') === null)
+check('decision phrasing', classifyForTest('Decision: we keep ReportLab.') === 'decisions')
+check('his call', classifyForTest('His call: not now on connecting X and TikTok.') === 'decisions')
+check('never is a rule', classifyForTest('Never start building before the music is in.') === 'doNot')
+check('tool lines ignored', classifyForTest('exec: Bash git status') === null)
+
+// Topic names come from real subjects, not filler words.
+const fillerMap = sessionMapOf(new Singularity().process(read('fixtures/engine/topics-filler.txt')).compressed).toLowerCase()
+check('topics: session map exists', fillerMap.length > 0, 'no SESSION MAP bullets')
+check('real subjects lead', ['quillmark', 'instagram', 'ferrovane'].every((t) => fillerMap.includes(t)), fillerMap)
+check('no filler topics', !/\b(right|happened|example|post|account|work)\b/.test(fillerMap), fillerMap)
+const arabicOut = new Singularity().process(read('fixtures/engine/topics-arabic.txt')).compressed
+check('arabic: session map exists (not a pass-through)', arabicOut.includes('## SESSION MAP') && sessionMapOf(arabicOut).split('\n').filter(Boolean).length >= 1)
+
+if (failures) {
+  console.log(`\n${failures} check(s) failed`)
+  process.exitCode = 1
+} else {
+  console.log('\nall engine checks passed')
+}

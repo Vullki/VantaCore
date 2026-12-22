@@ -3,8 +3,9 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Singularity } from '../src/engine/singularity.ts'
+import { narrativeBudget, Singularity } from '../src/engine/singularity.ts'
 import { generateSyntheticMergedSession } from './validate-compression.ts'
+import { dictionaryChars, storyChars } from './capsule-helpers.ts'
 
 interface Expectation {
   facts: string[]
@@ -190,21 +191,28 @@ const main = async () => {
     failed += 1
   }
 
+  // The capsule may grow only by the extra story room: the head story stays within its own
+  // budget, and the head dictionary is no bigger than main's.
+  const storyGate = (name: string, input: string, head: string, main: string): boolean => {
+    const budget = narrativeBudget(input.length)
+    const story = storyChars(head)
+    const headDictionary = dictionaryChars(head)
+    const mainDictionary = dictionaryChars(main)
+    const problems = [
+      story > budget ? 'story over budget' : '',
+      headDictionary > mainDictionary ? 'dictionary grew' : '',
+    ].filter(Boolean)
+    const status = problems.length ? `FAIL ${problems.join('; ')}` : 'ok'
+    console.log(`${name}: in ${input.length} story ${story}/${budget} dict ${headDictionary}/${mainDictionary} ${status}`)
+    return !problems.length
+  }
   const mainEngine = await loadMainEngine()
   try {
     const unique = largeUniqueSession()
-    const mainUnique = mainEngine.process(unique)
-    const headUnique = engine.process(unique)
-    const uniqueStatus = headUnique.compressed.length <= mainUnique.compressed.length ? 'ok' : 'FAIL larger than main'
-    console.log(`unique-large: in ${unique.length} main ${mainUnique.compressed.length} head ${headUnique.compressed.length} ${uniqueStatus}`)
-    if (headUnique.compressed.length > mainUnique.compressed.length) failed += 1
+    if (!storyGate('unique-large', unique, engine.process(unique).compressed, mainEngine.process(unique).compressed)) failed += 1
 
     const sample = generateSyntheticMergedSession()
-    const mainSample = mainEngine.process(sample)
-    const headSample = engine.process(sample)
-    const sampleStatus = headSample.compressed.length <= mainSample.compressed.length ? 'ok' : 'FAIL larger than main'
-    console.log(`built-in-sample: in ${sample.length} main ${mainSample.compressed.length} head ${headSample.compressed.length} ${sampleStatus}`)
-    if (headSample.compressed.length > mainSample.compressed.length) failed += 1
+    if (!storyGate('built-in-sample', sample, engine.process(sample).compressed, mainEngine.process(sample).compressed)) failed += 1
   } finally {
     await mainEngine.cleanup()
   }
