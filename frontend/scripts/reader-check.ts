@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Singularity } from '../src/engine/singularity.ts'
 import { prepareInput } from '../src/engine/prepareInput.ts'
-import { claudeCodeJsonlToTranscript, isClaudeCodeJsonl } from '../src/engine/readers/claudeCodeJsonl.ts'
+import { claudeCodeJsonlToTranscript, isClaudeCodeJsonl, isMemoryFile } from '../src/engine/readers/claudeCodeJsonl.ts'
 import { stopField } from './capsule-helpers.ts'
 
 const fixture = readFileSync(join(process.cwd(), 'fixtures/readers/claude-code-session.jsonl'), 'utf8')
@@ -61,7 +61,7 @@ check('task notification line stripped', !transcript.includes('bg-7') && !transc
 check('no reminders', !transcript.includes('system-reminder') && !transcript.includes('Internal reminder'))
 const dropped = ['SECRET-THINKING-TEXT', 'SIDECHAIN-TEXT', 'COMPACT-TEXT', 'META-TEXT', 'NOT-HUMAN-TEXT', 'background job finished', 'Do not commit secrets']
 check('no thinking, sidechain, compact summary, meta, notification, schema', !dropped.some((s) => transcript.includes(s)), dropped.filter((s) => transcript.includes(s)).join(', '))
-check('tool call shape', transcript.includes('exec: Bash Run the full test suite\n{"ok":true,"tool":"Bash","summary":"all 12 tests passed"}'))
+check('tool call shape', transcript.includes('exec: Bash npm test\n{"ok":true,"tool":"Bash","summary":"all 12 tests passed"}'))
 check('error result is ok:false and JSON stays valid', transcript.split('\n').filter((l) => l.startsWith('{"ok"')).every((l) => { try { JSON.parse(l); return true } catch { return false } }) && transcript.includes('"ok":false'))
 check('screenshot marker', transcript.includes('[1 screenshot]'))
 check('cut last line skipped', stats.skippedLines >= 1, JSON.stringify(stats))
@@ -113,6 +113,40 @@ const harnessPrepared = prepareInput(`${earlierWork()}\n${harness}`)
 const harnessStop = new Singularity().process(harnessPrepared.text).compressed
 check('synthetic line is not the last assistant reply', !stopField(harnessStop, 'last assistant reply:').includes('SYNTHETIC') && !stopField(harnessStop, 'last assistant reply:').includes('API Error'), stopField(harnessStop, 'last assistant reply:'))
 
+
+// M: memory-file writes keep their text, insight blocks go, tool targets name the real command.
+const toolRows = (name: string, input: unknown, text = ''): string => [
+  row({ type: 'assistant', sessionId: S, message: { role: 'assistant', content: [...(text ? [{ type: 'text', text }] : []), { type: 'tool_use', id: 'm1', name, input }] } }),
+  userRow([{ type: 'tool_result', tool_use_id: 'm1', content: 'ok' }]),
+].join('\n')
+const memNote = '---\nname: feedback-x\ndescription: Deploy rule\ntype: feedback\n---\nNever deploy on Fridays.\n'
+const memWrite = claudeCodeJsonlToTranscript(toolRows('Write', { file_path: 'C:\\Users\\x\\.claude\\projects\\p\\memory\\feedback-x.md', content: memNote })).transcript
+check('memory write kept', memWrite.includes('Saved to memory (feedback-x.md):\nDeploy rule.\nNever deploy on Fridays.') && !memWrite.includes('type: feedback') && !memWrite.includes('---'), memWrite)
+const memEdit = claudeCodeJsonlToTranscript(toolRows('Edit', { file_path: '/repo/CLAUDE.md', old_string: 'a', new_string: 'Always run the tide check.' })).transcript
+check('memory edit kept', memEdit.includes('Saved to memory (CLAUDE.md):\nAlways run the tide check.'), memEdit)
+const memMulti = claudeCodeJsonlToTranscript(toolRows('MultiEdit', { file_path: '/repo/AGENTS.md', edits: [{ old_string: 'a', new_string: 'First rule.' }, { old_string: 'b', new_string: 'Second rule.' }] })).transcript
+check('memory multiedit kept', memMulti.includes('Saved to memory (AGENTS.md):\nFirst rule.\nSecond rule.'), memMulti)
+const memBig = claudeCodeJsonlToTranscript(toolRows('Write', { file_path: '/repo/CLAUDE.md', content: 'x'.repeat(50000) })).transcript
+const bigBody = memBig.split('Saved to memory (CLAUDE.md):\n')[1]?.split('\n')[0] ?? ''
+check('memory cap', bigBody.length === 1502 && bigBody.endsWith(' …') && bigBody.startsWith('xxx'), `len=${bigBody.length}`)
+const plainWrite = claudeCodeJsonlToTranscript(toolRows('Write', { file_path: 'src/a.ts', content: 'PLAIN-FILE-BODY const a = 1' })).transcript
+check('non-memory write dropped', plainWrite.includes('exec: Write src/a.ts') && !plainWrite.includes('PLAIN-FILE-BODY') && !plainWrite.includes('Saved to memory'), plainWrite)
+const memoryCases: Array<[string, boolean]> = [
+  ['C:\\Users\\x\\.claude\\memory.md', true], ['/home/x/.claude/projects/p/memory/n.md', true], ['D:\\repo\\CLAUDE.md', true], ['AGENTS.md', true],
+  ['docs/memory-notes.md', false], ['src/claude.ts', false], ['/home/x/.claude/settings.json', false],
+]
+const memoryBad = memoryCases.filter(([path, want]) => isMemoryFile(path) !== want).map(([path]) => path)
+check('isMemoryFile table', memoryBad.length === 0, memoryBad.join(', '))
+const insightText = 'Before the block.\n`★ Insight ─────────────────────────────────────`\nINSIGHT-BODY teaching text\n`─────────────────────────────────────────────────`\nAfter the block.'
+const insightOut = claudeCodeJsonlToTranscript(toolRows('Read', { file_path: 'a.md' }, insightText)).transcript
+check('insight dropped', !insightOut.includes('Insight') && !insightOut.includes('INSIGHT-BODY') && insightOut.includes('Before the block.') && insightOut.includes('After the block.'), insightOut)
+// Final review: an insight header with no closing rule of its own must not swallow the reply up to a later, unrelated rule.
+// Weakest place: prose right under the header (no blank line), then a table, then a box-drawing rule.
+const openInsightText = 'Before the block.\n`★ Insight ─────────────────`\nPROSE-RIGHT-UNDER the header.\n\n| station | level |\n| 4 | 112 |\n──────────────────────\nAfter the table.'
+const openInsightOut = claudeCodeJsonlToTranscript(toolRows('Read', { file_path: 'a.md' }, openInsightText)).transcript
+check('unclosed insight: the prose and the table under it survive', openInsightOut.includes('PROSE-RIGHT-UNDER the header.') && openInsightOut.includes('| 4 | 112 |') && openInsightOut.includes('After the table.'), openInsightOut)
+check('unclosed insight: its header line still goes', !openInsightOut.includes('Insight'), openInsightOut)
+
 // H: fact-score known answer. Real script, tiny input, exact count, one bad fact rejected.
 const scratch = mkdtempSync(join(tmpdir(), 'fact-check-'))
 try {
@@ -132,6 +166,28 @@ try {
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true })
+}
+
+// R26: git's own evidence survives the 200-char cut, at most 5 lines of at most 120 chars.
+{
+  const rows = (name: string, output: string): string => [
+    JSON.stringify({ type: 'assistant', sessionId: 's', message: { role: 'assistant', model: 'm', content: [{ type: 'tool_use', id: 'g1', name, input: { command: 'npm test && git commit' } }] } }),
+    JSON.stringify({ type: 'user', sessionId: 's', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'g1', content: output }] } }),
+  ].join('\n')
+  const eight = Array.from({ length: 8 }, (_, i) => `[feat/x ${String(i).repeat(7)}a] fix number ${i} ${'y'.repeat(150)}`).join('\n')
+  const summaryOf = (name: string, output: string): string => {
+    const line = claudeCodeJsonlToTranscript(rows(name, output)).transcript.split('\n').find((l) => l.startsWith('{"ok"')) ?? ''
+    return (JSON.parse(line) as { summary: string }).summary
+  }
+  const out = summaryOf('Bash', `${'pass '.repeat(60)}\n[feat/x bbbb222] fix`)
+  check('R26: a created line past the cut is appended', out.endsWith(' | [feat/x bbbb222] fix'), out)
+  const many = summaryOf('Bash', `${'pass '.repeat(60)}\n${eight}`)
+  const extras = many.split(' | ').slice(1)
+  check('R26: eight git lines keep only five, each at most 120 chars', extras.length === 5 && extras.every((e) => e.length <= 120), `${extras.length} extras`)
+  check('R26: a push range line is kept', summaryOf('Bash', `${'pass '.repeat(60)}\n   abc1234..def5678  feat/x -> feat/x`).includes('abc1234..def5678'))
+  check('R26: a diff "index a..b" line is not kept', !summaryOf('Bash', `${'pass '.repeat(60)}\nindex 5ace07e..f0cb34b 100644`).includes('f0cb34b'))
+  check('R26: a commit word line is kept for Agent only', summaryOf('Agent', `${'a '.repeat(150)}\nCommit: ffff666 fix`).includes('ffff666') && !summaryOf('Bash', `${'a '.repeat(150)}\nCommit: ffff666 fix`).includes('ffff666'))
+  check('R26: a line already inside the summary is not repeated', !/\] fix \| \[feat/.test(summaryOf('Bash', '[feat/x bbbb222] fix')) && summaryOf('Bash', '[feat/x bbbb222] fix') === '[feat/x bbbb222] fix')
 }
 
 if (failures) {

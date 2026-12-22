@@ -1,8 +1,16 @@
+import { COMMON_ENGLISH_WORDS } from './commonWords.ts'
+import { redactSecrets } from './redact.ts'
 import type { CompressionResult } from './types'
 
 const TOKEN_ESTIMATION_METHOD = 'approximate: ceil(characters / 4)'
 const MAX_CLUSTERS = 6
 const MAX_DETAIL_SNIPPETS_PER_CLUSTER = 32
+/** Real bullets a printed cluster keeps while the story is cut to its budget (one with fewer keeps what it has). */
+const CLUSTER_BULLET_FLOOR = 2
+/** The placeholder lines the cluster renderer prints for an empty list or detail stream: never real bullets. */
+const CLUSTER_FALLBACK_LINE = /^(?:- )?(?:no completed action isolated in this cluster|none isolated|no high-signal detail lines isolated)$/
+/** The capsule's own cluster heading. A bare `## [` (a changelog heading kept in the last user message) is not one. */
+const CLUSTER_HEADING = /^## \[CLUSTER-\d+: .+\]$/
 const NARRATIVE_BUDGET_FLOOR = 6400
 const NARRATIVE_BUDGET_CAP = 60000
 const NARRATIVE_BUDGET_GROWTH = 22
@@ -11,6 +19,8 @@ const CHARS_PER_EXTRA_ITEM = 1500
 const NON_CODE_ENTRIES_MARKER = '\u0000non-code-entries\u0000'
 const NON_CODE_ENTRY_CHARS = 1200
 const STUB_CHARS = 160
+/** An evidence line prints at most this many characters; its question / narration ending is judged on the whole sentence. */
+const EVIDENCE_LINE_CHARS = 220
 
 /** Story room in characters (everything but the dictionary): grows with the square root of the input size. */
 export const narrativeBudget = (inputChars: number): number =>
@@ -33,6 +43,13 @@ interface ReferenceEntry {
 interface FoldResult {
   entries: ReferenceEntry[]
   foldedOccurrences: number
+}
+
+/** One printed cluster section: its `## [` line, the index after its last line, and how many real bullets it holds. */
+interface ClusterSpan {
+  start: number
+  end: number
+  real: number
 }
 
 interface Segment {
@@ -70,7 +87,54 @@ interface Evidence {
   doNot: string[]
   decisions: string[]
   artifacts: string[]
+  /** Segment index of each open (pending / next) line's latest copy; OPEN LOOPS lists the newest first. */
+  order: Map<string, number>
+  /** Open lines a later completed or verified line closed, with no later copy still open. */
+  superseded: string[]
 }
+
+/** An evidence line with the sentence it renders and the segment it came from (internal; never rendered). */
+interface DatedLine {
+  line: string
+  sentence: string
+  index: number
+}
+
+/** The hits of cleanPathText's steps, char by char; `steps` holds the indexes of the steps whose hit ends here. */
+interface HitTrie {
+  next: Map<string, HitTrie>
+  steps: number[]
+}
+
+/** What one segment text gives extractEvidence: tool summaries, admitted sentences with their bucket, artifacts. */
+interface SegmentEvidence {
+  summaries: string[]
+  sentences: Array<{ bucket: NonNullable<ReturnType<Singularity['classifyEvidence']>>; sentence: string }>
+  artifacts: string[]
+}
+
+// `\nUsers`, `\tDesktop`: an escape letter glued to a capitalised segment is a
+// JSON escape in front of a name, not a folder that starts with n, r or t. So are
+// `\ttest_x.py` and `\tsuno-x` (the escaped tab of `\tests\test_x.py`).
+const JSON_ESCAPED_SEGMENT = /\\[nrt][A-Z]|\\t(?=test[_.-]|suno-)/
+
+/** A drive path hit as pathHits finds it: drive, separator, then path characters only. */
+const DRIVE_HIT = /^[A-Za-z]:[\\/][^\s"'<>|]*$/
+/** From this many replace-all steps on, cleanPathText replaces line by line. */
+const LINE_STEPS_FROM = 8
+/** A line with more drive starts than this (or that has taken this many passes) takes the plain replace loop. */
+const LINE_DRIVES_MAX = 16
+
+/** Get-or-compute for the per-run caches in Singularity. Only for pure steps: the value depends on the key alone. */
+const memo = <K, V>(cache: Map<K, V>, key: K, compute: () => V): V => {
+  const known = cache.get(key)
+  if (known !== undefined) return known
+  const value = compute()
+  cache.set(key, value)
+  return value
+}
+
+const NEGATION_TERMS = new Set(['not', 'no', 'nor', 'never', 'cannot', 'without'])
 
 const STOP_WORDS = new Set([
   'a', 'about', 'above', 'after', 'again', 'against', 'all', 'am', 'an', 'and',
@@ -153,19 +217,120 @@ const PHRASE_REPLACEMENTS: Array<[RegExp, string]> = [
 ]
 
 const COMPLETED_PATTERN = /\b(completed?|done|fixed|already fixed|implemented|added|updated|created|committed|pushed|deployed|published|submitted|approved|resolved|closed|finished)\b/i
+// More past forms of the supersession verbs. They double as adjectives ("the built bundle", "a sent folder"), so they
+// count as done only as a verb: at the start of a sentence or after a label colon, after a subject (I, we, PR #7, the
+// branch, `x`), or after has / have / was / were / is / are / been, unless a negation sits up to two words before
+// ("not been merged", "hasn't been merged", "nothing was merged", "No PR is merged" stay open).
+// Checked with COMPLETED_PATTERN in classifyEvidence only; signal scoring is unchanged.
+const DONE_VERB_PATTERN = /(?:^|:\s*|\b(?:I|we|you|he|she|it|they|PR(?:\s*#?\d+)?|pull request(?:\s*#?\d+)?|branch(?:\s+`[^`\n]+`)?)\s+|(?<!(?:\b(?:nothing|none|no|not|never)|n['’]t)(?:\s+[\w#'’]+){0,2}\s+)\b(?:has|have|was|were|is|are|been)\s+|`[^`\n]+`\s+)(?:(?:just|now|also|then|finally|already)\s+)?(?:merged|released|tagged|opened|ran|built|wrote|written|sent|uploaded|reviewed)\b/i
 const VERIFIED_PATTERN = /\b(verified|validated|tested|passed|confirmed|build succeeded|build passed|checks passed|works|live|screenshot|previewed)\b/i
-const PENDING_PATTERN = /\b(pending|open loop|todo|needs?|next|remaining|still|blocker|blocked|failed|error|waiting|review required|not done|must)\b/i
-const NEXT_PATTERN = /\b(next|continue|follow up|remaining|should now|likely step|where to continue|resume)\b/i
+// "needs" only as a verb ("needs to", "needs the …"), and no bare "next": "the next model needs most …" is not an open item.
+// Classification only (classifyEvidence); signalScore keeps PENDING_SIGNAL_PATTERN.
+const PENDING_PATTERN = /\b(pending|open loop|todo|needs? (?:to|a|an|the|your|his|her|their|more|another|fixing|work|review)|remaining|still|blocker|blocked|failed|error|waiting|review required|not done|must)\b/i
+// Scoring only (signalScore): the 4.9.0 pending words, bare "next" and "needs" included. They rank the detail stream,
+// so narrowing them for classification must not sink a status list ("Ferrovane is next, …") below lines it outranks.
+const PENDING_SIGNAL_PATTERN = /\b(pending|open loop|todo|needs?|next|remaining|still|blocker|blocked|failed|error|waiting|review required|not done|must)\b/i
+// Step markers only: a sentence-initial "Next", "next step/up/task/action", "I'll continue", "where to continue", "follow-up", "remaining".
+const NEXT_PATTERN = /^next\b|\bnext (?:step|up|task|action)s?\b|\b(?:I['’]ll|we['’]ll|will) (?:now |next )?(?:continue|resume)\b|\bwhere to continue\b|\bfollow[- ]up\b|\bremaining\b/i
+// Scoring only (signalScore); the rules bucket uses IMPERATIVE_RULE_PATTERN.
 const DO_NOT_PATTERN = /(?:\b(?:do not|don't|dont|keep same|same layout|same color|do not redesign|do not touch|do not repeat|without changing|no redesign)\b|(?:^|[:;.!?\-–—]\s*|\b(?:we|you|i|must|should|will|to)\s+)never\b)/i
+// A rule: an imperative at sentence start or right after a colon ("Saved to memory (x): Never …"), or a modal with a negation.
+// A list bullet may sit before it; "never mind" is an idiom, not a rule; a subject pronoun and a word after the
+// marker make it descriptive ("Always you were careful", "Never I said that").
+const IMPERATIVE_RULE_PATTERN = /(?:^|:\s*)(?:[-*•]+\s*)?(?:please |and |rule: )?(?:do not|don['’]t|dont|never(?!\s+mind\b)|always)\b(?!\s+(?:I|you|we|he|she|they|it|this|that)\s+\w)|\b(?:must|should|shall)\s+(?:not|never)\b/i
+// The rule words themselves; a rule needs a body beyond them ("dont dont dont" is not a rule).
+const RULE_MARKER_WORDS = /\b(?:please|and|rule|do|not|don['’]?t|never|always|must|should|shall)\b/gi
+// Waiting on someone's word; checked before decisions, so "the merge is your call" is open, not decided.
+// One source for the classifier and the open-item check.
+const CALL_TERMS = String.raw`is (?:your|his|her|their|my) call|stays (?:your|his|her|their) call`
+const CALL_PENDING_PATTERN = new RegExp(String.raw`\b(?:${CALL_TERMS})\b`, 'i')
+// Pending items that need no artifact: they say plainly what is still open, and they classify as pending even
+// without a PENDING_PATTERN word. Open by their own negation: "not done", "The branch is not yet merged.", "PR #7 isn't merged.",
+// "It hasn't been merged yet.".
+const OPEN_STATE_PATTERN = /\bnot done\b|\bnot (?:yet )?(?:been )?(?:merged|pushed|committed|deployed|published|released|tested)\b|n['’]t (?:yet )?(?:been )?(?:merged|pushed|committed|deployed|published|released|tested)\b/i
+// Open words; each counts only when OPEN_NEGATED_BEFORE does not match the text before it ("no longer blocked",
+// "Nothing pending"). A bare "to do" counts only as a list marker (sentence start or after a colon), not "easy to do".
+const OPEN_WORD_PATTERN = new RegExp(
+  String.raw`\b(?:pending|open loop|todo|to-do|waiting (?:on|for)|blocked|blocker|still (?:open|pending|waiting|needs|to)|${CALL_TERMS}|needs? (?:your|his|her) (?:ok|go|word|decision|answer|review)|remaining)\b|(?:^|:\s*)to do\b`,
+  'gi',
+)
+const OPEN_NEGATED_BEFORE = /(?:\b(?:nothing|none|not|no|no longer|never|without)|n['’]t)(?:\s+[\w'’]+){0,4}\s*$/i
+// Newer state outranks older: a pending or next line closes when a completed or verified line from a later segment
+// holds the past tense of its action verb. Git and release verbs close with no shared word ("Pushed and opened PR #7"
+// closes "push the branch"); the other verbs also need a shared content word, so "Fixed the cache key" leaves
+// "fix the importer retry" open.
+const RELEASE_VERB_PASTS: Record<string, string[]> = {
+  push: ['pushed'], merge: ['merged'], commit: ['committed'], deploy: ['deployed'],
+  publish: ['published'], release: ['released'], tag: ['tagged'], open: ['opened'],
+}
+const WORK_VERB_PASTS: Record<string, string[]> = {
+  fix: ['fixed'], add: ['added'], update: ['updated'], create: ['created'], write: ['wrote', 'written'], test: ['tested'],
+  run: ['ran'], build: ['built'], review: ['reviewed'], send: ['sent'], upload: ['uploaded'],
+}
+const RELEASE_VERBS = new Set(Object.keys(RELEASE_VERB_PASTS))
+const ACTION_VERBS = new Set([...RELEASE_VERBS, ...Object.keys(WORK_VERB_PASTS)])
+const VERB_OF_PAST = new Map(Object.entries({ ...RELEASE_VERB_PASTS, ...WORK_VERB_PASTS }).flatMap(([verb, pasts]) => pasts.map((past) => [past, verb] as const)))
+const PAST_FORMS = [...VERB_OF_PAST.keys()].join('|')
+// The open line's action is the first listed verb in a verb slot: the sentence start (after a list mark or a label such
+// as "Next step:" or a step word such as "Next,"), or after to / will / 'll / must / not (yet); a verb with a colon is
+// the label itself. Predicate and noun uses name no action: "PR #7 is still open", "the open PR", "Open: the merge of
+// PR #7 …", "the release notes".
+const ACTION_VERB_PATTERN = new RegExp(String.raw`(?:^\s*(?:[-*•]\s*)?(?:[^:]{1,30}:\s+)?|\b(?:to|will|must|not(?:\s+yet)?)\s+|['’]ll\s+)(?:(?:just|now|also|then|first|next|finally|please),?\s+)?(${[...ACTION_VERBS].join('|')})(?![\w:-])`, 'i')
+// "not pushed yet", "not yet merged", "isn't merged", "hasn't been merged": the open action is the verb that is not done.
+const NOT_DONE_PATTERN = new RegExp(String.raw`(?:\bnot|n['’]t)\s+(?:yet\s+)?(?:been\s+)?(${PAST_FORMS})(?![\w-])`, 'i')
+const PAST_VERB_PATTERN = new RegExp(String.raw`(?<![\w-])(${PAST_FORMS})(?![\w-])`, 'gi')
+// A past form right after the / a / an is an adjective ("the opened file", "a fixed limit"), not a finished action.
+const DETERMINER_BEFORE = /\b(?:the|a|an)\s+$/i
+// A path is no content word. Its directories name the repo, not the item, and one file holds many items: "Fixed the
+// date bug in billing/invoice.py" leaves "fix the tax ID in billing/invoice.py" open.
+const PATH_TOKEN_PATTERN = /[\p{L}\p{N}_.~-]*(?:[\\/][\p{L}\p{N}_.~-]*)+/gu
+const TIMELINE_ORDER: TimelineMarker[] = ['early-session', 'mid-session', 'late-session', 'final-known-state']
 const DECISION_PATTERN = /\b(decided|decision|chose|agreed|rejected|switched|will use|we(?:'ll| will)? keep|going with|(?:my|his|her|their|your) call)\b/i
+// Decision words that are negated ("not a decision", "haven't decided": only determiners or adverbs in between, so
+// "Without debate we decided" stays a decision) or still to come ("I'll give you my decision", "after I give you my
+// decision", "waiting on his decision": a give/make verb in the present, so "Once the decision was made" and "We'll stick
+// with the decision" stay decisions). Removed before DECISION_PATTERN runs, so a real decision in the same sentence still counts.
+const DECISION_GIVE_VERBS = 'give|make|send|share|tell|have|bring|post|announce|take|get|reach'
+const NON_DECISION_PATTERN = new RegExp(
+  String.raw`(?:\b(?:not|no|never|without)|n['’]t)\s+(?:(?:a|an|the|any|real|final|firm|clear|formal|yet|really|actually|ever|truly|been|made|my|your|his|her|their|our)\s+){0,2}(?:decided|decision|chose|agreed|rejected|switched|(?:my|his|her|their|your) call)\b`
+  + String.raw`|(?:\b(?:will|shall|going to|gonna)|['’]ll)\s+(?:${DECISION_GIVE_VERBS})\s+(?:[\w'’]+\s+){0,3}?decision\b`
+  + String.raw`|\b(?:after|once|until|before|when)\s+(?:I|we|you|he|she|they)\s+(?:${DECISION_GIVE_VERBS})\s+(?:[\w'’]+\s+){0,3}?decision\b`
+  + String.raw`|\bwait(?:ing)? (?:on|for)\s+(?:[\w'’]+\s+){0,2}?decision\b`,
+  'gi',
+)
 const SIGNAL_PATTERN = /\b(user wants|agent should|already fixed|verified|pending|next|blocked|passed|failed|commit|pushed|deployed|do not|todo|remaining|open loop)\b/i
 
 const COMMAND_PATTERN = /^(?:PS\s+[A-Z]:\\.*?>\s*)?(?:\$|>)?\s*(?:git|rg|npm|pnpm|yarn|node|npx|powershell|pwsh|curl|wrangler|vercel|python|py|tsc|vite|gh|cat|ls|dir|Get-ChildItem|Select-String|Start-Process|netstat|tasklist|taskkill|code)(?!\.)\b/i
 const FILE_OR_URL_PATTERN = /(?:https?:\/\/[^\s)<>"']+|(?<![A-Za-z])[A-Za-z]:[/\\][^\s<>"']+|(?:[\w.-]+\/)+[\w.-]+\.[A-Za-z0-9]+|\b[\w.-]+\.(?:tsx|ts|jsx|js|json|md|txt|html|css|png|jpg|jpeg|webp|xml|yml|yaml|toml|py|sh|ps1|bat|log)\b)/g
 const REFERENCE_PATTERN = /\[(?:CMD|PROMPT|CODE)-\d{2}\]/
 
+/** Common English word, or an inflected form of one (platforms, scared, running, quickly). Invented names like quaynote stay uncommon. */
+const isCommonWord = (word: string): boolean => {
+  if (COMMON_ENGLISH_WORDS.has(word)) return true
+  for (const suffix of ['s', 'es', 'ed', 'd', 'ing', 'ly', 'ies']) {
+    if (!word.endsWith(suffix)) continue
+    const stem = word.slice(0, -suffix.length)
+    if (stem.length < 3) continue
+    if (COMMON_ENGLISH_WORDS.has(stem) || COMMON_ENGLISH_WORDS.has(`${stem}e`) || (suffix === 'ies' && COMMON_ENGLISH_WORDS.has(`${stem}y`))) return true
+    if (/(.)\1$/.test(stem) && (suffix === 'ed' || suffix === 'ing') && COMMON_ENGLISH_WORDS.has(stem.slice(0, -1))) return true
+  }
+  return false
+}
+
 export class Singularity {
   private guillotine: Set<string>
+  // Results of pure steps, keyed by their input text and kept for one process() call: segments repeat, every
+  // segment is read once for the session and once for its cluster, and the story cut rescores the same lines.
+  private readonly signalScores = new Map<string, number>()
+  private readonly segmentReads = new Map<string, SegmentEvidence>()
+  private readonly presentedFiles = new Map<string, string>()
+  private readonly projectsFromPaths = new Map<string, string>()
+  private readonly signatures = new Map<string, string>()
+  private readonly topicHits = new Map<TopicDefinition, Map<string, number>>()
+  private readonly termPatterns = new Map<string, RegExp>()
+  private readonly strippedTexts = new Map<string, { prose: string; summaries: string[] }>()
+  private readonly artifactLists = new Map<string, string[]>()
+  private readonly workSignals = new Map<string, boolean>()
 
   constructor() {
     this.guillotine = new Set([
@@ -243,6 +408,28 @@ export class Singularity {
   }
 
   process(text: string): CompressionResult {
+    this.clearCaches()
+    try {
+      return this.compress(text)
+    } finally {
+      this.clearCaches()
+    }
+  }
+
+  private clearCaches(): void {
+    this.signalScores.clear()
+    this.segmentReads.clear()
+    this.presentedFiles.clear()
+    this.projectsFromPaths.clear()
+    this.signatures.clear()
+    this.topicHits.clear()
+    this.termPatterns.clear()
+    this.strippedTexts.clear()
+    this.artifactLists.clear()
+    this.workSignals.clear()
+  }
+
+  private compress(text: string): CompressionResult {
     const startTime = performance.now()
     const originalChars = text.length
 
@@ -268,7 +455,8 @@ export class Singularity {
     }
 
     const source = this.stripExportChrome(text)
-    const redacted = this.redactSecrets(source)
+    // The whole input is masked before anything else (the Claude Code reader has already masked each string before cutting it).
+    const redacted = redactSecrets(source)
     const fold = this.foldRepeatedBlocks(redacted)
     const capsule = this.renderMemoryCapsule(redacted, fold, narrativeBudget(originalChars))
     let compressed = this.demoteForeignHeadings(this.stripExportHeadings(capsule.output)).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
@@ -309,13 +497,15 @@ export class Singularity {
     const topics = this.detectTopics(originalText)
     const topicScores = this.detectTopicScores(segments, topics)
     const evidence = this.extractEvidence(segments, budget)
+    const stale = new Set(evidence.superseded)
     const clusters = this.buildClusters(segments, topicScores, topics)
+    const turns = this.extractTurns(originalText)
     const lines: string[] = []
 
     lines.push('# VantaCore Memory Capsule')
     lines.push(`token estimate: ${TOKEN_ESTIMATION_METHOD}`)
     lines.push('')
-    const stopPoint = this.renderStopPoint(originalText)
+    const stopPoint = this.renderStopPoint(originalText, turns)
     lines.push(...stopPoint)
 
     lines.push('## SESSION MAP')
@@ -338,7 +528,15 @@ export class Singularity {
     const verified = this.freshLines(evidence.verified, stateCount, used)
     const pending = this.freshLines(evidence.pending, stateCount, used)
     const next = this.freshLines(evidence.next, stateCount, used)
-    const openLoops = this.freshLines([...evidence.pending, ...evidence.next], listCount, used)
+    const openLoops = this.freshLines(this.newestFirst([...evidence.pending, ...evidence.next], evidence.order), listCount, used)
+    // The last reply's closing question waits on the user: it leads OPEN LOOPS. When every open item already shows
+    // under pending / next, the section points there instead of reading "none".
+    const question = this.closingQuestion(turns)
+    const openLines = [
+      ...(question ? [`asked, waiting on the user: ${question}`] : []),
+      ...openLoops,
+      ...(!openLoops.length && (pending.length || next.length) ? ['see pending / next likely step above'] : []),
+    ]
     const doNot = this.freshLines(evidence.doNot, listCount, used)
     const decisions = this.freshLines(evidence.decisions, listCount, used)
     const artifacts = this.freshLines(evidence.artifacts, listCount, used)
@@ -351,7 +549,7 @@ export class Singularity {
     lines.push('')
 
     lines.push('## OPEN LOOPS / NEXT ACTIONS')
-    lines.push(...this.renderBulletList(openLoops, 'none clearly detected; continue from final-known-state cluster and re-check latest artifacts', listCount))
+    lines.push(...this.renderBulletList(openLines, 'none clearly detected; continue from final-known-state cluster and re-check latest artifacts', listCount + 1))
     lines.push('')
 
     lines.push('## DO NOT REPEAT / DO NOT CHANGE')
@@ -395,7 +593,7 @@ export class Singularity {
     const fileCount = scaleCount(5, budget)
     for (const [clusterIndex, cluster] of clusters.entries()) {
       const clusterId = `CLUSTER-${String(clusterIndex + 1).padStart(2, '0')}`
-      const clusterEvidence = this.extractEvidence(cluster.segments, budget)
+      const clusterEvidence = this.extractEvidence(cluster.segments, budget, stale)
       const actions = this.freshLines(clusterEvidence.completed, actionCount, used)
       const clusterDecisions = this.freshLines(clusterEvidence.decisions, decisionCount, used)
       const clusterLoops = this.freshLines(clusterEvidence.pending, loopCount, used)
@@ -750,7 +948,7 @@ export class Singularity {
   // is a separator only when the next character continues the path. An escape
   // before a space is a newline in prose, not a slash.
   private normalizePath(raw: string): string {
-    return raw
+    return this.protectWindowsPaths(raw)
       .replace(/\\r\\n(?=[A-Za-z0-9_])/g, '/')
       .replace(/\\r\\n/g, ' ')
       .replace(/\\\\/g, '/')
@@ -761,6 +959,24 @@ export class Singularity {
       .replace(/\\t/g, ' ')
       .replace(/\\r/g, ' ')
       .replace(/\\"/g, '"')
+      .replace(/\uE000/g, '\\')
+  }
+
+  // A real Windows path is not a JSON string: its `\r`, `\n` and `\t` are folder
+  // letters (`\reports`, `\notes`, `\tests`). Swap its backslashes for a
+  // placeholder before any escape rule runs; normalizePath restores them last.
+  // Protected: a drive-rooted path with single backslashes, a JSON-escaped drive path (`C:\\Users\\x`,
+  // printed with single backslashes), and a relative path with a backslash that
+  // ends in a file extension.
+  private protectWindowsPaths(raw: string): string {
+    if (!raw.includes('\\')) return raw
+    return raw
+      .replace(/(?<![A-Za-z])[A-Za-z]:\\\\(?:[^\s"'<>|\\]+\\\\)*[^\s"'<>|\\]+/g, (token) => token.replace(/\\\\/g, '\uE000'))
+      .replace(/(?<![A-Za-z])[A-Za-z]:\\(?!\\)[^\s"'<>|]*/g, (token) => {
+        if (JSON_ESCAPED_SEGMENT.test(token)) return token
+        return token.replace(/\\/g, '\uE000')
+      })
+      .replace(/(?<![\w.\\/:\uE000-])[\w.-]+(?:\\[\w.-]+)+(?![\w.-])/g, (token) => (/\.[A-Za-z0-9]{1,5}$/.test(token) && !JSON_ESCAPED_SEGMENT.test(token) ? token.replace(/\\/g, '\uE000') : token))
   }
 
   private restoreChoppedSegment(part: string): string {
@@ -788,13 +1004,78 @@ export class Singularity {
     if (!text.includes('\\')) return text
     const normalized = this.restoreLooseSegments(this.normalizePath(text))
     const hits = [...this.pathHits(normalized)].sort((a, b) => b.length - a.length)
-    let cleaned = normalized
+    // Each hit whose display differs is one replace-all step, in this order.
+    const steps: Array<{ hit: string; display: string }> = []
+    const displays = new Map<string, string>()
     for (const hit of hits) {
-      const display = this.cleanDisplayPath(hit)
-      if (!display || display === hit) continue
-      cleaned = cleaned.split(hit).join(display)
+      let display = displays.get(hit)
+      if (display === undefined) {
+        display = this.cleanDisplayPath(hit)
+        displays.set(hit, display)
+      }
+      if (display && display !== hit) steps.push({ hit, display })
     }
+    // Many steps over a long text: the same steps line by line, each line only through the steps its paths meet.
+    if (steps.length >= LINE_STEPS_FROM && steps.every((step) => DRIVE_HIT.test(step.hit) && !step.display.includes('\n'))) {
+      let trie: HitTrie | undefined // built the first time a line needs it
+      const trieOf = (): HitTrie => (trie ??= this.hitTrie(steps))
+      return normalized.split('\n').map((line) => this.replaceDriveHits(line, steps, trieOf)).join('\n')
+    }
+    let cleaned = normalized
+    for (const { hit, display } of steps) cleaned = cleaned.split(hit).join(display)
     return cleaned
+  }
+
+  /**
+   * One line through the replace-all steps of cleanPathText. Hits and displays hold no newline, so a whole-text
+   * replace-all is the same as one per line. A step whose hit the line does not hold changes nothing, so the line
+   * jumps to the next step whose hit it holds. A drive hit can only start where a drive starts (`C:\`, `C:/`), so
+   * walking the hit trie from each drive start finds every hit the line holds. Each pass rescans the whole line:
+   * a line with many drive starts, or one that has taken many passes, finishes with the plain loop instead
+   * (the steps after the last one applied, in order), which costs what the whole-text loop costs on that line.
+   */
+  private replaceDriveHits(line: string, steps: Array<{ hit: string; display: string }>, trieOf: () => HitTrie): string {
+    let current = line
+    let done = -1
+    for (let pass = 0; ; pass += 1) {
+      const drives: number[] = [] // drive starts, counted up to one past the limit
+      const driveStart = /[A-Za-z]:[\\/]/g
+      for (let match = driveStart.exec(current); match && drives.length <= LINE_DRIVES_MAX; match = driveStart.exec(current)) drives.push(match.index)
+      if (drives.length > LINE_DRIVES_MAX || pass > LINE_DRIVES_MAX) {
+        for (let index = done + 1; index < steps.length; index += 1) current = current.split(steps[index].hit).join(steps[index].display)
+        return current
+      }
+      let next = -1
+      for (const start of drives) {
+        let node: HitTrie | undefined = trieOf()
+        for (let at = start; node && at < current.length; at += 1) {
+          node = node.next.get(current[at])
+          const index = node?.steps.find((candidate) => candidate > done)
+          if (index !== undefined && (next < 0 || index < next)) next = index
+        }
+      }
+      if (next < 0) return current
+      current = current.split(steps[next].hit).join(steps[next].display)
+      done = next
+    }
+  }
+
+  /** The trie of the steps' hits, for replaceDriveHits. */
+  private hitTrie(steps: Array<{ hit: string; display: string }>): HitTrie {
+    const trie: HitTrie = { next: new Map(), steps: [] }
+    steps.forEach((step, index) => {
+      let node = trie
+      for (const char of step.hit.split('')) {
+        let child = node.next.get(char)
+        if (!child) {
+          child = { next: new Map(), steps: [] }
+          node.next.set(char, child)
+        }
+        node = child
+      }
+      node.steps.push(index)
+    })
+    return trie
   }
 
   private restoreLooseSegments(text: string): string {
@@ -802,11 +1083,19 @@ export class Singularity {
   }
 
   private presentFile(token: string): string {
-    const cleaned = this.cleanDisplayPath(this.restoreLooseSegments(this.normalizePath(token)))
-    return cleaned.replace(/(^|[\\/])t(?=test[_.-]|suno-)/gi, '$1')
+    return memo(this.presentedFiles, token, () => {
+      // Cached per run: keep it pure.
+      const cleaned = this.cleanDisplayPath(this.restoreLooseSegments(this.normalizePath(token)))
+      return cleaned.replace(/(^|[\\/])t(?=test[_.-]|suno-)/gi, '$1')
+    })
   }
 
   private projectFromPath(raw: string): string {
+    return memo(this.projectsFromPaths, raw, () => this.projectOf(raw))
+  }
+
+  /** Cached by projectFromPath: keep it pure. */
+  private projectOf(raw: string): string {
     const segments = this.pathSegments(raw)
     const last = segments[segments.length - 1] ?? ''
     const file = /\.[A-Za-z0-9]+$/.test(last) ? segments.pop() ?? '' : ''
@@ -861,7 +1150,13 @@ export class Singularity {
     let hit: RegExpExecArray | null
     while ((hit = capital.exec(cleaned))) subjectHits.set(hit[1].toLowerCase(), (subjectHits.get(hit[1].toLowerCase()) ?? 0) + 1)
     const pathStems = new Set<string>()
-    for (const stem of cleaned.matchAll(/(?:^|[\s/\\"'`(])([A-Za-z][A-Za-z0-9_-]{2,})\.[A-Za-z0-9]{1,5}(?=[\s"'`),:;]|$)/gm)) pathStems.add(stem[1].toLowerCase())
+    for (const stem of cleaned.matchAll(/(?:^|[\s/\\"'`(])([A-Za-z][A-Za-z0-9_-]{2,})\.[A-Za-z0-9]{1,5}(?=[\s"'`),:;.]|$)/gm)) pathStems.add(stem[1].toLowerCase())
+    // Backticked names: a lone identifier in backticks, twice or more, is a subject the user pointed at.
+    const tickHits = new Map<string, number>()
+    for (const tick of cleaned.matchAll(/`([A-Za-z][A-Za-z0-9_-]{2,})`/g)) tickHits.set(tick[1].toLowerCase(), (tickHits.get(tick[1].toLowerCase()) ?? 0) + 1)
+    // Invented names: a term repeated 3+ times that is not a common English word (voice-dictated names arrive lowercase).
+    const hasEvidence = (word: string) =>
+      (subjectHits.get(word) ?? 0) >= 2 || (tickHits.get(word) ?? 0) >= 2 || pathStems.has(word) || ((counts.get(word) ?? 0) >= 3 && !isCommonWord(word))
     const words = cleaned.toLowerCase().match(/[a-z][a-z0-9_-]{2,}/g) ?? []
     const minCount = text.length < 4000 ? 1 : 2
     for (const word of words) {
@@ -869,15 +1164,22 @@ export class Singularity {
       if (TECH_LANG_NAMES.has(word)) continue
       counts.set(word, (counts.get(word) ?? 0) + 1)
     }
-    return [...counts.entries()]
-      .filter(([, count]) => count >= minCount)
-      .map(([word, count]) => [word, (subjectHits.get(word) ?? 0) >= 2 || pathStems.has(word) ? count * 3 : count] as const)
+    const ranked = [...counts.entries()].filter(([, count]) => count >= minCount)
+    // Subject evidence is required; plain frequency is the fallback only when no term has any (scripts without capitals).
+    const evidenced = ranked.filter(([word]) => hasEvidence(word))
+    const pool = evidenced.length ? evidenced : ranked
+    const chosen = pool
+      .map(([word, count]) => [word, hasEvidence(word) ? count * 3 : count] as const)
       .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length || a[0].localeCompare(b[0]))
       .slice(0, MAX_CLUSTERS)
       .map(([word]) => word)
+    // A chosen term that is a strict prefix of another chosen term is the same subject: keep the longer one.
+    return chosen.filter((word) => !chosen.some((other) => other !== word && other.startsWith(word)))
   }
 
   private detectTopicScores(segments: Segment[], topics: TopicDefinition[]): TopicScore[] {
+    const segmentsPerMarker = new Map<TimelineMarker, number>()
+    for (const segment of segments) segmentsPerMarker.set(segment.marker, (segmentsPerMarker.get(segment.marker) ?? 0) + 1)
     const scores = topics.map((topic) => {
       let score = 0
       const markerScores = new Map<TimelineMarker, number>()
@@ -892,7 +1194,7 @@ export class Singularity {
       return {
         label: topic.label,
         score,
-        marker: this.highestMarker(markerScores),
+        marker: this.highestMarker(markerScores, segmentsPerMarker),
       }
     })
 
@@ -942,68 +1244,186 @@ export class Singularity {
   }
 
   private topicScoreForText(topic: TopicDefinition, text: string): number {
-    const lower = text.toLowerCase()
-    let score = 0
-    for (const term of topic.terms) {
-      const matches = lower.match(new RegExp(`\\b${term}\\b`, 'g'))
-      score += matches?.length ?? 0
-    }
-    return score
+    const hits = memo(this.topicHits, topic, () => new Map<string, number>())
+    return memo(hits, text, () => {
+      // Cached per run: keep it pure.
+      const lower = text.toLowerCase()
+      let score = 0
+      for (const term of topic.terms) {
+        // One shared `g` RegExp per term: use it only through String.match, which resets lastIndex.
+        const pattern = memo(this.termPatterns, term, () => new RegExp(`\\b${term}\\b`, 'g'))
+        const matches = lower.match(pattern)
+        score += matches?.length ?? 0
+      }
+      return score
+    })
   }
 
-  private highestMarker(scores: Map<TimelineMarker, number>): TimelineMarker {
+  /**
+   * The marker where a topic is densest: its hits there per segment in that marker. Total mass would favour early
+   * markers, which hold more segments. Ties go to the later marker.
+   */
+  private highestMarker(scores: Map<TimelineMarker, number>, segmentsPerMarker: Map<TimelineMarker, number>): TimelineMarker {
     let best: TimelineMarker = 'early-session'
-    let bestScore = -1
-    for (const [marker, score] of scores.entries()) {
-      if (score > bestScore) {
+    let bestScore = 0
+    let bestSegments = 1
+    for (const marker of TIMELINE_ORDER) {
+      const score = scores.get(marker) ?? 0
+      const count = segmentsPerMarker.get(marker) ?? 0
+      if (score <= 0 || count <= 0) continue
+      // score / count >= bestScore / bestSegments, compared in integers so equal densities tie exactly.
+      if (score * bestSegments >= bestScore * count) {
         best = marker
         bestScore = score
+        bestSegments = count
       }
     }
     return best
   }
 
-  private extractEvidence(segments: Segment[], budget: number): Evidence {
-    const completed: string[] = []
-    const verified: string[] = []
-    const pending: string[] = []
-    const next: string[] = []
+  highestMarkerForTest(scores: Map<TimelineMarker, number>, segmentsPerMarker: Map<TimelineMarker, number>): TimelineMarker {
+    return this.highestMarker(scores, segmentsPerMarker)
+  }
+
+  /** `stale`: open lines already closed across the whole session, so a cluster never shows them as open. */
+  private extractEvidence(segments: Segment[], budget: number, stale: ReadonlySet<string> = new Set()): Evidence {
+    const completed: DatedLine[] = []
+    const verified: DatedLine[] = []
+    const pending: DatedLine[] = []
+    const next: DatedLine[] = []
     const doNot: string[] = []
     const decisions: string[] = []
     const artifacts: string[] = []
 
     for (const segment of segments) {
-      const stripped = this.stripToolPayloads(segment.text)
-      for (const summary of stripped.summaries) artifacts.push(summary)
-      const source = stripped.prose
-      if (source.trim().length < 12) continue
+      const read = this.readSegmentEvidence(segment.text)
+      for (const summary of read.summaries) artifacts.push(summary)
 
-      for (const sentence of this.evidenceSentences(source)) {
-        const bucket = this.classifyEvidence(sentence)
-        if (!bucket) continue
+      for (const { bucket, sentence } of read.sentences) {
         const line = `[${segment.marker}] ${sentence}`
-        if (bucket === 'completed') completed.push(line)
-        else if (bucket === 'verified') verified.push(line)
-        else if (bucket === 'pending') pending.push(line)
-        else if (bucket === 'next') next.push(line)
+        const dated = { line, sentence, index: segment.index }
+        if (bucket === 'completed') completed.push(dated)
+        else if (bucket === 'verified') verified.push(dated)
+        else if (bucket === 'pending') pending.push(dated)
+        else if (bucket === 'next') next.push(dated)
         else if (bucket === 'doNot') doNot.push(line)
         else decisions.push(line)
       }
 
-      for (const artifact of this.extractArtifacts(source)) {
+      for (const artifact of read.artifacts) {
         artifacts.push(artifact)
       }
     }
 
+    // Newer state outranks older: drop each open line that a later completed or verified line closed.
+    const done = this.finishedVerbs([...completed, ...verified])
+    const order = new Map<string, number>()
+    const closed = new Set<string>()
+    const open = (items: DatedLine[]): string[] => items
+      .filter((item) => {
+        if (stale.has(item.line)) return false
+        if (this.isSuperseded(item, done)) {
+          closed.add(item.line)
+          return false
+        }
+        order.set(item.line, Math.max(order.get(item.line) ?? -1, item.index))
+        return true
+      })
+      .map((item) => item.line)
+    const lines = (items: DatedLine[]): string[] => items.map((item) => item.line)
+    const openPending = open(pending)
+    const openNext = open(next)
+
     return {
-      completed: this.uniquePriority(this.sortEvidenceByTimeline(completed), scaleCount(7, budget)),
-      verified: this.uniquePriority(this.sortEvidenceByTimeline(verified), scaleCount(7, budget)),
-      pending: this.uniquePriority(this.sortEvidenceByTimeline(pending), scaleCount(9, budget)),
-      next: this.uniquePriority(this.sortEvidenceByTimeline(next), scaleCount(5, budget)),
+      completed: this.uniquePriority(this.sortEvidenceByTimeline(lines(completed)), scaleCount(7, budget)),
+      verified: this.uniquePriority(this.sortEvidenceByTimeline(lines(verified)), scaleCount(7, budget)),
+      pending: this.uniquePriority(this.sortEvidenceByTimeline(openPending), scaleCount(9, budget)),
+      next: this.uniquePriority(this.sortEvidenceByTimeline(openNext), scaleCount(5, budget)),
       doNot: this.uniquePriority(this.sortEvidenceByTimeline(doNot), scaleCount(7, budget)),
       decisions: this.uniquePriority(this.sortEvidenceByTimeline(decisions), scaleCount(7, budget)),
       artifacts: this.uniquePriority(artifacts, scaleCount(14, budget)),
+      order,
+      superseded: [...closed].filter((line) => !order.has(line)),
     }
+  }
+
+  /** One segment text read for evidence (tool summaries, admitted sentences, artifacts), once per process() call. */
+  private readSegmentEvidence(text: string): SegmentEvidence {
+    return memo(this.segmentReads, text, () => {
+      // Cached per run: keep it pure.
+      const stripped = this.stripToolPayloads(text)
+      const read: SegmentEvidence = { summaries: stripped.summaries, sentences: [], artifacts: [] }
+      const source = stripped.prose
+      if (source.trim().length >= 12) {
+        for (const whole of this.evidenceSentences(source)) {
+          // A question is judged by its real ending, however long; the bucket is read from the line as printed.
+          if (this.isNeverEvidence(whole)) continue
+          const sentence = this.cutEvidenceLine(whole, EVIDENCE_LINE_CHARS)
+          const bucket = this.classifyEvidence(sentence)
+          if (!bucket || !this.admitsEvidence(bucket, sentence)) continue
+          read.sentences.push({ bucket, sentence })
+        }
+        read.artifacts = this.extractArtifacts(source)
+      }
+      return read
+    })
+  }
+
+  /**
+   * For each action verb whose past tense a completed or verified line holds: the latest such segment, and for
+   * verbs outside the git/release family, the latest such segment per content word (the shared-word test).
+   */
+  private finishedVerbs(finished: DatedLine[]): Map<string, { latest: number; words: Map<string, number> }> {
+    const done = new Map<string, { latest: number; words: Map<string, number> }>()
+    for (const item of finished) {
+      let words: string[] | null = null
+      for (const match of item.sentence.matchAll(PAST_VERB_PATTERN)) {
+        const verb = VERB_OF_PAST.get(match[1].toLowerCase())
+        const before = item.sentence.slice(0, match.index)
+        // "not committed yet", "nothing was merged", "no PR was opened", "the opened file" finish nothing.
+        if (!verb || OPEN_NEGATED_BEFORE.test(before) || DETERMINER_BEFORE.test(before)) continue
+        const entry = done.get(verb) ?? { latest: -1, words: new Map<string, number>() }
+        entry.latest = Math.max(entry.latest, item.index)
+        if (!RELEASE_VERBS.has(verb)) {
+          words ??= this.contentTokens(item.sentence)
+          for (const word of words) entry.words.set(word, Math.max(entry.words.get(word) ?? -1, item.index))
+        }
+        done.set(verb, entry)
+      }
+    }
+    return done
+  }
+
+  /** An open line is closed by a later line holding its action verb's past tense (plus a shared word outside git/release verbs). */
+  private isSuperseded(item: DatedLine, done: Map<string, { latest: number; words: Map<string, number> }>): boolean {
+    const verb = this.actionVerb(item.sentence)
+    const finished = verb ? done.get(verb) : undefined
+    if (!finished || finished.latest <= item.index) return false
+    if (RELEASE_VERBS.has(verb)) return true
+    return this.contentTokens(item.sentence).some((word) => (finished.words.get(word) ?? -1) > item.index)
+  }
+
+  /** The open action: the verb in "not (yet) X-ed" / "isn't X-ed", else the first listed verb in a verb slot; none otherwise. */
+  private actionVerb(sentence: string): string {
+    const notDone = NOT_DONE_PATTERN.exec(sentence)?.[1]
+    if (notDone) return VERB_OF_PAST.get(notDone.toLowerCase()) ?? ''
+    return ACTION_VERB_PATTERN.exec(sentence)?.[1].toLowerCase() ?? ''
+  }
+
+  /**
+   * Words that say what a line is about: 4+ characters, backticks and apostrophes gone, no stop, status or action words.
+   * Paths are dropped (PATH_TOKEN_PATTERN).
+   */
+  private contentTokens(sentence: string): string[] {
+    return sentence
+      .toLowerCase()
+      .replace(/[`'’]/g, '')
+      .replace(PATH_TOKEN_PATTERN, ' ')
+      .split(/[^\p{L}\p{N}_-]+/u)
+      .map((token) => token.replace(/^-+|-+$/g, ''))
+      .filter((token) => token.length >= 4
+        && !STOP_WORDS.has(token) && !CONTINUITY_TERMS.has(token) && !GENERIC_TOPIC_WORDS.has(token)
+        && !ACTION_VERBS.has(token) && !VERB_OF_PAST.has(token))
   }
 
   private selectDetailSegments(segments: Segment[]): Segment[] {
@@ -1026,6 +1446,11 @@ export class Singularity {
   }
 
   private signalScore(text: string): number {
+    return memo(this.signalScores, text, () => this.scoreSignal(text))
+  }
+
+  /** Cached by signalScore: keep it pure. */
+  private scoreSignal(text: string): number {
     const stripped = this.stripToolPayloads(text)
     if (stripped.summaries.length && stripped.prose.trim().length < 12) return 0
     const source = stripped.summaries.length ? stripped.prose : text
@@ -1034,7 +1459,7 @@ export class Singularity {
     if (SIGNAL_PATTERN.test(source)) score += 4
     if (COMPLETED_PATTERN.test(source)) score += 3
     if (VERIFIED_PATTERN.test(source)) score += 3
-    if (PENDING_PATTERN.test(source)) score += 3
+    if (PENDING_SIGNAL_PATTERN.test(source)) score += 3
     if (DO_NOT_PATTERN.test(source)) score += 4
     if (DECISION_PATTERN.test(source)) score += 2
     if (this.extractArtifacts(source).length) score += 2
@@ -1074,17 +1499,27 @@ export class Singularity {
     return true
   }
 
+  // KEY COMMANDS lists what was run or opened: a command, a file path or a link, shown alone.
+  // A label (a Bash description), a skill name, a plan tool or an empty target gives no line.
   private toolCallSummary(text: string): string {
-    const name = text.match(/\b(run_command|read_file|write_file|search_files|apply_patch|execute_command|list_dir)\b/i)?.[1]
     const quoted = text.match(/"(?:path|file_path|command|cmd)"\s*:\s*"((?:\\.|[^"\\]){1,120})"/)?.[1]
     const inline = text.match(/\b(?:read_file|write_file|apply_patch|run_command)\s+([^\s"{]{1,120})/)?.[1]
-    const exec = text.match(/^exec:\s+(\S+(?:\s+\S+)?)/im)?.[1]
-    const target = this.cleanDisplayPath((quoted ?? inline ?? exec ?? '').replace(/\\"/g, '"'))
-    const line = [name, target].filter((part) => Boolean(part)).join(' ').replace(/\s+/g, ' ').trim()
-    return (line || 'tool call').slice(0, 160)
+    const execLine = text.match(/^exec:[ \t]+(.+)$/im)?.[1]
+    const execTarget = execLine?.replace(/^\S+[ \t]*/, '')
+    const raw = (quoted ?? inline ?? execTarget ?? '').replace(/\\"/g, '"').replace(/\s+/g, ' ').trim()
+    const target = /\s/.test(raw) ? raw : this.cleanDisplayPath(raw)
+    if (!target) return ''
+    const isLink = /^https?:\/\/\S+$/i.test(target)
+    if (!isLink && !this.looksLikeCommand(target) && !this.pathHits(target).length && !this.isCodeOrConfigFile(target)) return ''
+    return target.slice(0, 160)
   }
 
   private stripToolPayloads(text: string): { prose: string; summaries: string[] } {
+    return memo(this.strippedTexts, text, () => this.stripToolBlocks(text))
+  }
+
+  /** Cached by stripToolPayloads: keep it pure (callers share the result, so they must not change it either). */
+  private stripToolBlocks(text: string): { prose: string; summaries: string[] } {
     const lines = text.split('\n')
     const kept: string[] = []
     const summaries: string[] = []
@@ -1200,6 +1635,11 @@ export class Singularity {
       return ` ${key} `
     })
 
+    working = working
+      .replace(/\bcan['’]t\b/gi, 'can not')
+      .replace(/\bwon['’]t\b/gi, 'will not')
+      .replace(/\bain['’]t\b/gi, 'is not')
+      .replace(/\b([A-Za-z]+)n['’]t\b/gi, '$1 not')
     working = this.normalizeKnownPhrases(working)
     working = working.replace(/https?:\/\/\S+/g, ' ')
     working = working.replace(/[^\w\s:./\\-]/g, ' ')
@@ -1220,6 +1660,7 @@ export class Singularity {
 
       const keep =
         CONTINUITY_TERMS.has(normalized) ||
+        NEGATION_TERMS.has(normalized) ||
         TECH_LANG_NAMES.has(normalized) ||
         /[A-Za-z]:\\|\/|\\|\.[A-Za-z0-9]{2,5}$/.test(raw) ||
         /^[A-Z]{2,}$/.test(raw) ||
@@ -1229,7 +1670,7 @@ export class Singularity {
         continue
       }
 
-      if (seen.has(normalized)) continue
+      if (seen.has(normalized) && !NEGATION_TERMS.has(normalized)) continue
       seen.add(normalized)
       words.push(keep ? raw : normalized)
       if (words.length >= 48) break
@@ -1238,23 +1679,29 @@ export class Singularity {
     return words.join(' ').trim()
   }
 
-  private cleanEvidenceLine(text: string, maxLength = 220): string {
+  private cleanEvidenceLine(text: string, maxLength = EVIDENCE_LINE_CHARS): string {
     const kept = this.cleanPathText(this.stripNoise(this.turnProse(text))).split('\n').filter((line) => !line.includes('\\r\\n')).join('\n')
-    let cleaned = this.maskFencedBlocks(kept)
+    const cleaned = this.maskFencedBlocks(kept)
       .replace(/[-\s]*exported session \d+\s*-*/gi, ' ')
       .replace(/\{?"?(?:role|content|parts|text|metadata|source)"?\s*:\s*/gi, ' ')
       .replace(/(?:^|\s)(?:#{1,3}\s*)?(?:\*\*|__)?(?:human|assistant|user|system|model|prompt|response|question|answer)(?:\*\*|__)?\s*:/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim()
 
-    cleaned = cleaned.replace(/^[-*>#\s]+/, '')
-    if (cleaned.length > maxLength) {
-      cleaned = `${cleaned.slice(0, maxLength).replace(/\s+\S*$/, '')}...`
-    }
-    return cleaned
+    return this.cutEvidenceLine(cleaned.replace(/^[-*>#\s]+/, ''), maxLength)
+  }
+
+  /** Cuts a cleaned line at a word boundary before `maxLength` and marks the cut with "...". */
+  private cutEvidenceLine(cleaned: string, maxLength: number): string {
+    return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength).replace(/\s+\S*$/, '')}...` : cleaned
   }
 
   private extractArtifacts(text: string): string[] {
+    return memo(this.artifactLists, text, () => this.findArtifacts(text))
+  }
+
+  /** Cached by extractArtifacts: keep it pure (callers share the list, so they must not change it either). */
+  private findArtifacts(text: string): string[] {
     const artifacts: string[] = []
 
     for (const line of text.split(/\r?\n/)) {
@@ -1960,12 +2407,32 @@ export class Singularity {
     return { text: out + text.slice(cursor), blocks }
   }
 
+  // Keys run __VANTA_FENCE_0__, __VANTA_FENCE_1__, ... and are replaced in that order. A key the text does not hold
+  // replaces nothing, so go straight to the next key it holds; look again after each replacement (a fence body may
+  // hold key-like text).
   private restoreProtected(text: string, blocks: Map<string, string>): string {
     let restored = text
-    for (const [key, value] of blocks.entries()) {
-      restored = restored.replaceAll(key, value)
+    for (let index = this.nextFenceKey(restored, 0, blocks.size); index >= 0; index = this.nextFenceKey(restored, index + 1, blocks.size)) {
+      const key = `__VANTA_FENCE_${index}__`
+      restored = restored.replaceAll(key, blocks.get(key) ?? '')
     }
     return restored
+  }
+
+  /** The smallest index in [from, count) whose key `__VANTA_FENCE_<index>__` occurs in the text; -1 when none does. */
+  private nextFenceKey(text: string, from: number, count: number): number {
+    const prefix = '__VANTA_FENCE_'
+    let best = -1
+    for (let at = text.indexOf(prefix); at >= 0; at = text.indexOf(prefix, at + 1)) {
+      let end = at + prefix.length
+      while (end < text.length && text.charCodeAt(end) >= 48 && text.charCodeAt(end) <= 57) end += 1
+      const digits = text.slice(at + prefix.length, end)
+      if (!digits || !text.startsWith('__', end)) continue
+      const index = Number(digits)
+      if (String(index) !== digits || index < from || index >= count) continue
+      if (best < 0 || index < best) best = index
+    }
+    return best
   }
 
   private replaceLiteral(text: string, needle: string, replacement: string): { text: string; count: number } {
@@ -2033,6 +2500,11 @@ export class Singularity {
   }
 
   private detailSignature(text: string): string {
+    return memo(this.signatures, text, () => this.signatureOf(text))
+  }
+
+  /** Cached by detailSignature: keep it pure. */
+  private signatureOf(text: string): string {
     return text
       .toLowerCase()
       .replace(/^\s*-\s*/, '')
@@ -2058,29 +2530,65 @@ export class Singularity {
     return picked
   }
 
+  /** Open lines from the latest segment first; lines from one segment keep their order. */
+  private newestFirst(items: string[], order: Map<string, number>): string[] {
+    return items
+      .map((item, position) => ({ item, position, index: order.get(item) ?? -1 }))
+      .sort((a, b) => b.index - a.index || a.position - b.position)
+      .map(({ item }) => item)
+  }
+
+  /** Whole sentences, uncut: readSegmentEvidence cuts each one to EVIDENCE_LINE_CHARS after the question test. */
   private evidenceSentences(text: string): string[] {
     const cleaned = this.cleanEvidenceLine(text, 8000)
     if (!cleaned) return []
     return cleaned
-      .split(/(?<=[.!?])\s+/)
-      .map((sentence) => this.cleanEvidenceLine(sentence, 220))
-      .filter((sentence) => sentence.length >= 12 && this.hasWorkSignal(sentence) && !/\bresult:\s*[[{]/i.test(sentence))
+      .split(/(?<=[.!?؟])\s+/)
+      .map((sentence) => this.cleanEvidenceLine(sentence, Number.POSITIVE_INFINITY))
+      .filter((sentence) => sentence.length >= 12 && !/\bresult:\s*[[{]/i.test(sentence))
   }
 
   /** Public for classifyForTest only. */
   classifyEvidence(sentence: string): 'completed' | 'verified' | 'pending' | 'next' | 'doNot' | 'decisions' | null {
-    if (/^\s*exec:/i.test(sentence) || /^\s*\{/.test(sentence)) return null
-    if (DO_NOT_PATTERN.test(sentence)) return 'doNot'
-    if (DECISION_PATTERN.test(sentence)) return 'decisions'
+    if (this.isNeverEvidence(sentence)) return null
+    if (IMPERATIVE_RULE_PATTERN.test(sentence)) return 'doNot'
+    if (CALL_PENDING_PATTERN.test(sentence)) return 'pending'
+    if (DECISION_PATTERN.test(sentence.replace(NON_DECISION_PATTERN, ' '))) return 'decisions'
     if (NEXT_PATTERN.test(sentence)) return 'next'
-    if (PENDING_PATTERN.test(sentence)) return 'pending'
+    if (PENDING_PATTERN.test(sentence) || this.isOpenItem(sentence)) return 'pending'
     if (VERIFIED_PATTERN.test(sentence)) return 'verified'
-    if (COMPLETED_PATTERN.test(sentence)) return 'completed'
+    if (COMPLETED_PATTERN.test(sentence) || DONE_VERB_PATTERN.test(sentence)) return 'completed'
     return null
   }
 
-  private renderStopPoint(text: string): string[] {
-    const turns = this.extractTurns(text)
+  /**
+   * Tool lines, questions, narration before a tool call ("Checking X next:") and insight blocks are never evidence.
+   * A question may close with quotes or brackets and a period ('… be posted?".'); the Arabic question mark counts too.
+   */
+  private isNeverEvidence(sentence: string): boolean {
+    return /^\s*exec:/i.test(sentence) || /^\s*\{/.test(sentence)
+      || /(?:[?؟]["'’”)*_\]]*[.!]?|:["'’”)*_\]]*)\s*$/.test(sentence) || sentence.includes('★')
+  }
+
+  /** A plainly open item: an open state ("not yet merged"), or an open word with no negation just before it ("no longer blocked" is not). */
+  private isOpenItem(sentence: string): boolean {
+    if (OPEN_STATE_PATTERN.test(sentence)) return true
+    for (const match of sentence.matchAll(OPEN_WORD_PATTERN)) {
+      if (!OPEN_NEGATED_BEFORE.test(sentence.slice(0, match.index))) return true
+    }
+    return false
+  }
+
+  /** Rules, decisions, next steps and plainly open items stand on their own; other pending items and done work need an artifact. */
+  private admitsEvidence(bucket: NonNullable<ReturnType<Singularity['classifyEvidence']>>, sentence: string): boolean {
+    if (bucket === 'completed' || bucket === 'verified') return this.hasWorkSignal(sentence)
+    if (bucket === 'pending' && !this.isOpenItem(sentence)) return this.hasWorkSignal(sentence)
+    if (bucket === 'doNot' && !/\p{L}{3,}/u.test(sentence.replace(RULE_MARKER_WORDS, ' '))) return false
+    // With no artifact to vouch for it, an affectionate line ("Always together.") is never evidence.
+    return !this.isEmotionalNoise(sentence)
+  }
+
+  private renderStopPoint(text: string, turns = this.extractTurns(text)): string[] {
     let lastUser = ''
     let lastAssistant = ''
     if (turns.length) {
@@ -2174,6 +2682,11 @@ export class Singularity {
   }
 
   private hasWorkSignal(text: string): boolean {
+    return memo(this.workSignals, text, () => this.findWorkSignal(text))
+  }
+
+  /** Cached by hasWorkSignal: keep it pure. */
+  private findWorkSignal(text: string): boolean {
     const prose = this.turnProse(text)
     const plain = this.stripNoise(prose)
     if (plain.trim() && this.hasConcreteArtifact(plain)) return true
@@ -2195,6 +2708,8 @@ export class Singularity {
     if (/`[^`\n]*[-_./\\][^`\n]*`/.test(plain)) return true
     if (/`[^`\n]*[0-9a-f]{7,40}[^`\n]*`/i.test(plain)) return true
     if (/`[^`\n]*\w+\([^`\n]*\)[^`\n]*`/.test(plain)) return true
+    if (/\b(?:PR|pull request|issue)\s*#\d+\b/i.test(plain) || /(?<!&)#\d{1,6}\b/.test(plain)) return true
+    if (/\bv?\d+\.\d+\.\d+\b/.test(plain)) return true
     return false
   }
 
@@ -2317,6 +2832,20 @@ export class Singularity {
     return stripped.length >= 24 ? stripped : reply
   }
 
+  /**
+   * The final sentence of the last assistant turn (even when a user turn follows it), when it is a question
+   * ("Should I merge PR #7 now?"); '' otherwise. Questions are never evidence: this one is the open loop that waits on the user.
+   */
+  private closingQuestion(turns: Array<{ role: 'user' | 'assistant'; text: string }>): string {
+    for (let index = turns.length - 1; index >= 0; index -= 1) {
+      if (turns[index].role !== 'assistant') continue
+      const sentences = this.cleanEvidenceLine(turns[index].text, Number.POSITIVE_INFINITY).split(/(?<=[.!?؟])\s+/)
+      const last = sentences[sentences.length - 1] ?? ''
+      return /[?؟]["'’”)*_\]]*$/.test(last) ? this.cleanEvidenceLine(last, 300) : ''
+    }
+    return ''
+  }
+
   private statedNextStep(assistant: string): string {
     if (!assistant.trim()) return ''
     const prose = this.turnProse(assistant)
@@ -2366,28 +2895,62 @@ export class Singularity {
     return ''
   }
 
+  /** Only the text a tool printed: result lines and what follows an `exec:` line, up to a blank line, a turn header or the next `exec:`. The reader prints each part on its own paragraph, so a blank line ends tool output. `subagent` is the part of it that Agent / Task calls printed. Returns null when the transcript has no tool activity. */
+  private toolOutputText(text: string): { all: string; subagent: string; commands: string } | null {
+    if (!/^exec:\s/m.test(text)) return null
+    const all: string[] = []
+    const subagent: string[] = []
+    const commands: string[] = []
+    let inTool = false
+    let agentCall = false
+    for (const line of text.split('\n')) {
+      const call = /^exec:\s+(\S+)/.exec(line)
+      if (call) { inTool = true; agentCall = /^(?:Agent|Task)$/.test(call[1]); commands.push(line); continue }
+      if (!line.trim() || /^(?:User|Assistant):\s*$/.test(line)) { inTool = false; agentCall = false; continue }
+      const result = /^\{"ok":/.test(line)
+      if (!inTool && !result) continue
+      all.push(line)
+      commands.push(line)
+      if ((inTool && agentCall) || /^\{"ok":(?:true|false),"tool":"(?:Agent|Task)"/.test(line)) subagent.push(line)
+    }
+    return { all: all.join('\n'), subagent: subagent.join('\n'), commands: commands.join('\n') }
+  }
+
   private commitReport(text: string): string[] {
-    const source = text
+    const clean = (value: string): string => value
       .replace(/\\r\\n/g, '\n')
       .replace(/\\n/g, '\n')
       .replace(/\\t/g, ' ')
       .replace(/https?:\/\/\S+/g, ' ')
+    const source = clean(text)
+    const toolOnly = this.toolOutputText(text)
+    const hashSource = toolOnly === null ? source : clean(toolOnly.all)
+    const proseSource = toolOnly === null ? source : clean(toolOnly.subagent)
+    const dropSource = toolOnly === null ? source : clean(toolOnly.commands)
     const dropped = new Set<string>()
     let match: RegExpExecArray | null
     const resetPattern = /(?:^|\n)[^\n]{0,24}?git\s+reset\s+--hard\s+HEAD~(\d+)|"command"\s*:\s*"git\s+reset\s+--hard\s+HEAD~(\d+)/gi
-    while ((match = resetPattern.exec(source))) {
+    while ((match = resetPattern.exec(dropSource))) {
       const count = Number(match[1] || match[2])
-      const prior = this.commitsBeforeReset(source.slice(0, match.index))
+      const prior = this.commitsBeforeReset(dropSource.slice(0, match.index))
       for (const hash of prior.slice(0, count)) dropped.add(hash)
     }
     const revertPattern = /git\s+revert\b[^\n]{0,80}?\b([0-9a-f]{7,40})\b/gi
-    while ((match = revertPattern.exec(source))) {
+    while ((match = revertPattern.exec(dropSource))) {
       if (this.isCommitHash(match[1])) dropped.add(match[1].toLowerCase())
     }
 
-    const created = this.createdHashes(source)
-    const heads = this.headMarkedHashes(source)
-    const logHead = this.latestLogHead(source)
+    // A push result `abc1234..def5678  feat/x -> feat/x` (git push's own shape; never a diff `index a..b` line) names the pushed head (the right side).
+    // git fetch / pull print the same shape into a remote-tracking ref (`main -> origin/main`): other work arriving, not a push.
+    // Either way the range is then blanked so the left side is never read as a log line.
+    const pushed: string[] = []
+    const logSource = hashSource.replace(/\b([0-9a-f]{7,40})\.\.\.?([0-9a-f]{7,40})(?=[ \t]+(\S+)[ \t]*->[ \t]*(\S+))/gi, (_range, _from: string, to: string, source: string, target: string) => {
+      if (this.isCommitHash(to) && !this.isFetchedRef(source, target)) pushed.unshift(to.toLowerCase())
+      return ' '
+    })
+    const created = this.createdHashes(logSource)
+    const heads = this.headMarkedHashes(logSource)
+    const logHead = this.latestLogHead(logSource)
     const ordered: string[] = []
     const seen = new Set<string>()
     const push = (hash: string) => {
@@ -2396,13 +2959,22 @@ export class Singularity {
       ordered.push(hash)
     }
     for (const hash of created) push(hash)
+    for (const hash of pushed) push(hash)
     for (const hash of heads) push(hash)
     push(logHead)
-    for (const hash of this.proseCommitHashes(source)) push(hash)
+    for (const hash of this.proseCommitHashes(proseSource)) push(hash)
     const removed = [...dropped]
     const labels = removed.map((hash) => `${hash} (dropped)`)
     const room = Math.max(1, 4 - labels.length)
     return [...ordered.slice(0, room), ...labels].slice(0, 4)
+  }
+
+  /** The target of a fetch / pull update line: FETCH_HEAD or a remote-tracking ref (`origin/main`, `upstream/feat/x`, `<remote>/<source>`). */
+  private isFetchedRef(source: string, target: string): boolean {
+    const ref = target.replace(/["'),.;:}\]]+$/, '')
+    if (ref === 'FETCH_HEAD' || /^(?:origin|upstream|refs\/remotes)\//.test(ref)) return true
+    const slash = ref.indexOf('/')
+    return slash > 0 && ref.slice(slash + 1) === source
   }
 
   private commitsBeforeReset(source: string): string[] {
@@ -2576,22 +3148,61 @@ export class Singularity {
     return hash.toLowerCase()
   }
 
+  /** Drive-rooted paths read straight from the raw line, one token at a time. Whole-text escape rewriting never touches them, so a segment cannot lose its separator. */
+  private drivePathTokens(rawLine: string): string[] {
+    const found: string[] = []
+    for (const hit of rawLine.match(/(?<![A-Za-z])[A-Za-z]:[\\/][^\s"'<>|`]*/g) ?? []) {
+      const drive = hit.slice(0, 2)
+      const parts = hit.slice(2).split(/([\\/]+)/)
+      const segments: string[] = []
+      let backslash = false
+      for (let index = 0; index < parts.length; index += 2) {
+        const gap = parts[index - 1] ?? ''
+        const segment = parts[index]
+        if (/\\/.test(gap)) backslash = true
+        // a single backslash + n/r/t + Capital is a JSON escape in front of prose, not a folder
+        if (index > 0 && /^[nrt][A-Z]/.test(segment) && gap.replace(/[^\\]/g, '').length % 2 === 1 && /^\\+$/.test(gap)) break
+        if (index > 0 && /^[nrt]$/.test(segment) && index === parts.length - 1) break
+        if (segment) segments.push(segment)
+      }
+      if (!segments.length) continue
+      const last = segments.length - 1
+      segments[last] = segments[last].replace(/[.,;:)\]]+$/, '')
+      if (!segments[last]) segments.pop()
+      if (!segments.length) continue
+      found.push(`${drive}${backslash ? '\\' : '/'}${segments.join(backslash ? '\\' : '/')}`)
+    }
+    return found
+  }
+
   private tailFiles(text: string): string[] {
-    const source = this.cleanPathText(this.stripNoise(text))
-      .split('\n')
-      .filter((line) => {
-        const trimmed = line.trim()
-        if (!trimmed || trimmed.includes('\\r\\n')) return false
-        if (/^result:\s*[[{]/i.test(trimmed)) return false
-        return !(this.isToolPayload(trimmed) && (trimmed.startsWith('{') || trimmed.startsWith('[')))
-      })
-      .join('\n')
-      .replace(/https?:\/\/\S+/g, ' ')
-    const matches = source.match(FILE_OR_URL_PATTERN) ?? []
+    const stripped = this.stripNoise(text)
+    const rawLines = stripped.split('\n')
+    const cleanedLines = this.cleanPathText(stripped).split('\n')
+    const matches: string[] = []
+    const readWhole = new Set<string>()
+    for (let index = 0; index < cleanedLines.length; index += 1) {
+      const trimmed = (cleanedLines[index] ?? '').trim()
+      if (!trimmed || trimmed.includes('\\r\\n')) continue
+      if (/^result:\s*[[{]/i.test(trimmed)) continue
+      if (this.isToolPayload(trimmed) && (trimmed.startsWith('{') || trimmed.startsWith('['))) continue
+      const line = (cleanedLines[index] ?? '').replace(/https?:\/\/\S+/g, ' ')
+      for (const match of line.match(FILE_OR_URL_PATTERN) ?? []) {
+        if (!/^[A-Za-z]:[/\\]/.test(match)) matches.push(match)
+      }
+      for (const token of this.drivePathTokens((rawLines[index] ?? '').replace(/https?:\/\/\S+/g, ' '))) {
+        readWhole.add(token)
+        matches.push(token)
+      }
+    }
     const unique: string[] = []
     const seen = new Set<string>()
+    // A match met again gives the same file: already listed or already turned down.
+    const tried = new Set<string>()
     for (let index = matches.length - 1; index >= 0; index -= 1) {
-      const file = this.presentFile(matches[index].replace(/[.,;:)]+$/, ''))
+      if (tried.has(matches[index])) continue
+      tried.add(matches[index])
+      const file = readWhole.has(matches[index]) ? matches[index].replace(/(^|[\\/])t(?=test[_.-]|suno-)/gi, '$1') : this.presentFile(matches[index].replace(/[.,;:)]+$/, ''))
       if (/^https?:\/\//i.test(file) || /chatboxai\.app/i.test(file)) continue
       if (!this.isCodeOrConfigFile(file)) continue
       const key = file.replace(/[\\/]+/g, '/').toLowerCase()
@@ -2599,26 +3210,20 @@ export class Singularity {
       seen.add(key)
       unique.push(file)
     }
-    const canonical = (file: string) => file.replace(/[\\/]+/g, '/').toLowerCase()
-    return unique
-      .filter((file) => !unique.some((other) => {
+    // Canonical forms computed once; the first four files that are not the tail of a longer one, in order.
+    const canonical = unique.map((file) => file.replace(/[\\/]+/g, '/').toLowerCase())
+    const kept: string[] = []
+    for (let index = 0; index < unique.length && kept.length < 4; index += 1) {
+      const file = unique[index]
+      const short = canonical[index]
+      const covered = unique.some((other, at) => {
         if (other === file) return false
-        const long = canonical(other)
-        const short = canonical(file)
+        const long = canonical[at]
         return long.length > short.length && (long.endsWith(short) || long.endsWith(`/${short}`))
-      }))
-      .slice(0, 4)
-  }
-
-  private redactSecrets(text: string): string {
-    return text
-      .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[redacted]')
-      .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '[redacted]')
-      .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{8,}/gi, 'Bearer [redacted]')
-      .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, '[redacted]')
-      .replace(/\bgithub_pat_[A-Za-z0-9_]{8,}\b/g, '[redacted]')
-      .replace(/\bghp_[A-Za-z0-9]{8,}\b/g, '[redacted]')
-      .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[redacted]')
+      })
+      if (!covered) kept.push(file)
+    }
+    return kept
   }
 
   private estimateTokens(chars: number): number {
@@ -2653,7 +3258,7 @@ export class Singularity {
     if (line === '## DECISION LOG') return true
     if (line === '## KEY COMMANDS / FILES / ARTIFACTS') return true
     if (line === '## REFERENCE DICTIONARY') return true
-    return /^## \[CLUSTER-\d+: .+\]$/.test(line)
+    return CLUSTER_HEADING.test(line)
   }
 
   private demoteForeignHeadings(text: string): string {
@@ -2672,10 +3277,10 @@ export class Singularity {
     const dictStart = lines.findIndex((line, index) => !fenced[index] && line.startsWith('## REFERENCE DICTIONARY'))
     let dictEnd = -1
     if (dictStart >= 0) {
-      const next = lines.findIndex((line, index) => index > dictStart && !fenced[index] && line.startsWith('## ['))
+      const next = lines.findIndex((line, index) => index > dictStart && !fenced[index] && CLUSTER_HEADING.test(line))
       dictEnd = next < 0 ? lines.length : next
     }
-    const clusterStart = lines.findIndex((line, index) => !fenced[index] && line.startsWith('## ['))
+    const clusterStart = lines.findIndex((line, index) => !fenced[index] && CLUSTER_HEADING.test(line))
     if (clusterStart < 0) return output
 
     const narrativeLength = () => {
@@ -2687,6 +3292,23 @@ export class Singularity {
       return total
     }
 
+    const dropCluster = (span: ClusterSpan): void => {
+      lines.splice(span.start, span.end - span.start)
+      fenced.splice(span.start, span.end - span.start)
+    }
+
+    // A cluster with no real bullet never prints, under budget too: its heading only costs room. A lone cluster stays.
+    // From the last span, so the earlier spans keep their indexes.
+    const spans = this.clusterSpans(lines, fenced, clusterStart)
+    let printed = spans.length
+    for (let index = spans.length - 1; index >= 0 && printed > 1; index -= 1) {
+      if (spans[index].real > 0) continue
+      dropCluster(spans[index])
+      printed -= 1
+    }
+    if (narrativeLength() <= budget) return lines.join('\n')
+
+    // Trim each cluster down toward its floor of real bullets: detail and command lines first, lowest score first.
     let guard = 0
     while (narrativeLength() > budget && guard < 5000) {
       const index = this.lowestBudgetLine(lines, clusterStart, fenced)
@@ -2695,45 +3317,86 @@ export class Singularity {
       fenced.splice(index, 1)
       guard += 1
     }
+
+    // Every cluster is at its floor and the story is still over budget: the lowest-ranked cluster goes whole, from its
+    // `## [` line to the next heading. Clusters print in score order, so that is the last one; the budget is checked
+    // again after each drop. The last cluster left stays even over budget (CLUSTER-01 unless it was bare). No heading
+    // is renumbered.
+    const remaining = this.clusterSpans(lines, fenced, clusterStart)
+    while (narrativeLength() > budget && remaining.length > 1) {
+      dropCluster(remaining.pop() as ClusterSpan)
+    }
     return lines.join('\n')
   }
 
-  private lowestBudgetLine(lines: string[], clusterStart: number, fenced: boolean[]): number {
-    let section: 'detail' | 'list' | 'other' = 'other'
-    const details: Array<{ index: number; score: number }> = []
-    const lists: Array<{ index: number; score: number }> = []
-    const summaries: number[] = []
+  /** Each cluster section outside fences, in print order. */
+  private clusterSpans(lines: string[], fenced: boolean[], clusterStart: number): ClusterSpan[] {
+    const spans: ClusterSpan[] = []
+    let open: ClusterSpan | null = null
     for (let index = clusterStart; index < lines.length; index += 1) {
       if (fenced[index]) continue
       const line = lines[index]
-      if (line.startsWith('## [')) {
-        section = 'other'
-        continue
+      if (line.startsWith('## ')) {
+        if (open) open.end = index
+        open = CLUSTER_HEADING.test(line) ? { start: index, end: lines.length, real: 0 } : null
+        if (open) spans.push(open)
+      } else if (open && line.startsWith('- ') && !CLUSTER_FALLBACK_LINE.test(line)) {
+        open.real += 1
       }
-      if (line === 'compressed detail stream:') {
-        section = 'detail'
-        continue
-      }
-      if (line === 'key actions:' || line === 'decisions:' || line === 'open loops:' || line === 'important commands/files:') {
-        section = 'list'
-        continue
-      }
-      if (line.startsWith('summary:')) {
-        section = 'other'
-        summaries.push(index)
-        continue
-      }
-      if (!line.startsWith('- ')) continue
-      const score = this.signalScore(line) + this.markerRankFromLine(line)
-      if (section === 'detail') details.push({ index, score })
-      else if (section === 'list') lists.push({ index, score })
     }
-    const pool = details.length ? details : lists
-    if (pool.length) {
-      pool.sort((a, b) => a.score - b.score || a.index - b.index)
-      return pool[0].index
+    return spans
+  }
+
+  capNarrativeForTest(output: string, budget: number): string {
+    return this.capNarrative(output, budget)
+  }
+
+  /**
+   * The next cluster line to cut: a fallback line any time, a real bullet only while its cluster is above its floor.
+   * Detail lines and `important commands/files:` lines compete in one pool, lowest score first (rulings R37, R39, R40); a
+   * tie cuts the older marker first (recency is the goal), then a detail line before a command line, then print order.
+   * `key actions:`, `decisions:` and `open loops:` bullets are the cluster's structured state: they are cut only once that
+   * pool is empty, lowest score first, then print order.
+   */
+  private lowestBudgetLine(lines: string[], clusterStart: number, fenced: boolean[]): number {
+    const story: Array<{ index: number; score: number; rank: number; command: number }> = []
+    const state: Array<{ index: number; score: number }> = []
+    for (const span of this.clusterSpans(lines, fenced, clusterStart)) {
+      const aboveFloor = span.real > CLUSTER_BULLET_FLOOR
+      let section: 'detail' | 'command' | 'state' | 'other' = 'other'
+      for (let index = span.start + 1; index < span.end; index += 1) {
+        if (fenced[index]) continue
+        const line = lines[index]
+        if (line === 'compressed detail stream:') {
+          section = 'detail'
+          continue
+        }
+        if (line === 'important commands/files:') {
+          section = 'command'
+          continue
+        }
+        if (line === 'key actions:' || line === 'decisions:' || line === 'open loops:') {
+          section = 'state'
+          continue
+        }
+        if (line.startsWith('summary:')) {
+          section = 'other'
+          continue
+        }
+        if (section === 'other' || !line.startsWith('- ') || (!aboveFloor && !CLUSTER_FALLBACK_LINE.test(line))) continue
+        const rank = this.markerRankFromLine(line)
+        const score = this.signalScore(line) + rank
+        if (section === 'state') state.push({ index, score })
+        else story.push({ index, score, rank, command: section === 'command' ? 1 : 0 })
+      }
     }
-    return summaries.length ? summaries[summaries.length - 1] : -1
+    if (story.length) {
+      story.sort((a, b) => a.score - b.score || a.rank - b.rank || a.command - b.command || a.index - b.index)
+      return story[0].index
+    }
+    if (!state.length) return -1
+    state.sort((a, b) => a.score - b.score || a.index - b.index)
+    return state[0].index
   }
 }
 
@@ -2745,5 +3408,16 @@ export const classifyForTest = (sentence: string): ReturnType<Singularity['class
 export const printUsedEntriesForTest = (output: string, entries: ReferenceEntry[], cap: number): string =>
   new Singularity().printUsedEntriesForTest(output, entries, cap)
 export const NON_CODE_MARKER_FOR_TEST = NON_CODE_ENTRIES_MARKER
+
+/** Test hook: trims a ready capsule's story to a budget (cluster floors, then whole-cluster drops). */
+export const capNarrativeForTest = (output: string, budget: number): string =>
+  new Singularity().capNarrativeForTest(output, budget)
+
+/** Test hook: the SESSION MAP marker for a topic's hits per marker and the segment count of each marker. */
+export const highestMarkerForTest = (scores: Record<string, number>, segmentsPerMarker: Record<string, number>): string =>
+  new Singularity().highestMarkerForTest(
+    new Map(Object.entries(scores)) as Map<TimelineMarker, number>,
+    new Map(Object.entries(segmentsPerMarker)) as Map<TimelineMarker, number>,
+  )
 
 export const recoverableCodeBodies = (text: string): string[] => new Singularity().recoverableBodies(text)

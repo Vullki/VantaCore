@@ -1,10 +1,17 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { Singularity } from '../src/engine/singularity.ts'
 import { prepareInput } from '../src/engine/prepareInput.ts'
+import { sectionOf } from './capsule-helpers.ts'
 
+/**
+ * One fact. `section` limits matching to that capsule section (sectionOf); `absent: true` scores the
+ * fact when the pattern does NOT match. Facts with neither field score as before.
+ */
 interface Fact {
   id: number
   pattern: string
+  absent?: boolean
+  section?: string
 }
 
 const DICTIONARY_HEADING = '## REFERENCE DICTIONARY'
@@ -52,6 +59,8 @@ facts.forEach((fact, index) => {
   if (seenIds.has(fact.id)) fail(`fact id ${fact.id} is used twice`)
   seenIds.add(fact.id)
   if (typeof fact.pattern !== 'string' || !fact.pattern) fail(`fact #${fact.id} needs a non-empty string pattern`)
+  if (fact.absent !== undefined && typeof fact.absent !== 'boolean') fail(`fact #${fact.id} has a non-boolean "absent"`)
+  if (fact.section !== undefined && (typeof fact.section !== 'string' || !fact.section)) fail(`fact #${fact.id} needs a non-empty string "section"`)
 })
 
 // Compile every pattern before the engine runs, so a bad one fails fast.
@@ -89,7 +98,24 @@ for (const line of lines) {
   if (fenceLine) inFence = !inFence
 }
 
-const missed = matchers.filter(({ rx }) => !scored.some((line) => rx.test(line)))
+// A fact with a section is matched only against that section's lines (none when the heading is missing).
+const linesFor = (fact: Fact): string[] => {
+  if (!fact.section) return scored
+  const section = sectionOf(capsule, fact.section)
+  return section ? section.split('\n') : []
+}
+
+const results = matchers.map(({ fact, rx }) => {
+  const hit = linesFor(fact).find((line) => rx.test(line))
+  return { fact, hit, ok: fact.absent ? hit === undefined : hit !== undefined }
+})
+const missed = results.filter((result) => !result.ok)
 
 console.log(`facts: ${facts.length - missed.length}/${facts.length}`)
-for (const { fact } of missed) console.log(`missed #${fact.id}: ${fact.pattern}`)
+for (const { fact, hit } of missed) {
+  console.log(fact.absent ? `MISS #${fact.id} (should be absent): ${hit}` : `missed #${fact.id}: ${fact.pattern}`)
+}
+// An absent fact whose section is missing scores, so say so: a renamed heading must not pass silently.
+for (const { fact } of results) {
+  if (fact.section && !sectionOf(capsule, fact.section)) console.log(`note #${fact.id}: section "${fact.section}" not found in the capsule`)
+}

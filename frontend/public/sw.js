@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vantacore-v4.9.0';
+const CACHE_NAME = 'vantacore-v4.9.1';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
