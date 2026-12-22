@@ -6,7 +6,7 @@
 > *A long Claude Code session now hands over its rules, its latest state, its real commits and its open items, not just its topics.*
 
 ### Status
-- Committed on `feat/vantacore-4.9.1`, stacked on 4.9.0 (PR #10). Not merged, not deployed: vantacore.net still serves 4.8.0.
+- Built on `feat/vantacore-4.9.1`, stacked on 4.9.0, PR #11, merged into `main` on 2026-12-22. A merge to `main` deploys to vantacore.net.
 
 ### Fixed
 - **Rules saved in memory files reach the capsule.** Memory-file and `CLAUDE.md` writes are kept (each capped, secrets still redacted), so "Never deploy on Fridays" or "Always run the check before every commit" now appear under DO NOT REPEAT.
