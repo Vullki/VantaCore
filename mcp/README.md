@@ -6,8 +6,8 @@ Free and MIT. Made by VULLKI.
 
 ## Tools
 
-- `handoff_capsule`: finds the session file, leaves out the handoff request itself, shrinks the session, saves the capsule, and returns the six key parts of it (where it stopped, final state, open loops, do-not-repeat rules, decisions, key commands and files). It also returns the path where the handoff file should be written. The server does not write the handoff; the agent does.
-- `find_sessions`: lists this project's newest sessions, one line each: id, time, and the last message you typed. Use it to pick a session when the id is not known.
+- `handoff_capsule`: finds the session file, leaves out your handoff request and the handoff itself, shrinks the rest, saves the capsule, and returns the six key parts of it (where it stopped, final state, open loops, do-not-repeat rules, decisions, key commands and files). It also returns the path where the handoff file should be written. The server does not write the handoff; the agent does.
+- `find_sessions`: lists this project's newest sessions, up to 10, one line each: id, time, and the last message you typed. Use it to pick a session when the id is not known.
 
 ## Install
 
@@ -18,15 +18,17 @@ git clone https://github.com/Vullki/VantaCore.git
 cd VantaCore/mcp
 npm ci
 npm run build
-claude mcp add vantacore -- node /full/path/to/VantaCore/mcp/dist/vantacore-mcp.mjs
+claude mcp add --scope user vantacore -- node /full/path/to/VantaCore/mcp/dist/vantacore-mcp.mjs
 ```
 
 `npm run build` writes two files into `mcp/dist/`: `vantacore-mcp.mjs` (the whole server in one file) and `THIRD_PARTY_LICENSES.txt`. The file runs with plain `node` and needs no `node_modules`.
 
+With `--scope user` the server is there in every project, and it works on the project Claude Code was opened in (`CLAUDE_PROJECT_DIR`, or the folder it was started in).
+
 ## Nothing leaves your machine
 
-- **It reads** session files under `<Claude config>/projects/`, and nothing outside it. Without a session id it reads your project's folder there. A session you name by id is looked up in every project folder under `projects/`, not only this project's. A session you name by path must be a `.jsonl` file under `projects/`. `<Claude config>` is `CLAUDE_CONFIG_DIR`, or `~/.claude`. A file that leads outside `projects/` is refused.
-- **It writes** the capsule file. In the default `.handoff/` folder of your project it also makes a `.gitignore` with the line `*`, so the files stay out of git. In a folder you name, nothing keeps the files out of git, and the answer says so. Nothing is overwritten: a second handoff gets a new name.
+- **It reads** session files under `<Claude config>/projects/`, and the `.gitignore` in your project's `.handoff/` folder to tell you whether git leaves the files out. Nothing else. Without a session id it reads your project's folder there. A session you name by id is looked up in every project folder under `projects/`, not only this project's. A session you name by path must be a `.jsonl` file under `projects/`. `<Claude config>` is `CLAUDE_CONFIG_DIR`, or `~/.claude`. A file that leads outside `projects/` is refused.
+- **It writes** the capsule file. In the default `.handoff/` folder of your project it also makes a `.gitignore` with the line `*`, so the files stay out of git. That rule covers git only: a tool that uploads the whole project folder would still take `.handoff/` along. In a folder you name, nothing keeps the files out of git, and the answer says so. Nothing is overwritten: a second handoff gets a new name.
 - **It sends nothing.** There is no network code and no telemetry. The bundle also holds a few packages the MCP SDK carries inside its own files; `THIRD_PARTY_LICENSES.txt` lists them. The build fails if the bundle holds `fetch(`, `WebSocket` or `child_process`, or imports anything but `node:fs`, `node:os`, `node:path`, `node:process` and `node:url`.
 
 Check it yourself on the built file. Run it from the `mcp` folder, where the install steps above end. This line works in Bash, PowerShell and cmd, on Windows, macOS and Linux:
@@ -40,8 +42,8 @@ It prints the outside imports and then `absent` for each of the three words. For
 ## Limits
 
 - Claude Code sessions only, for now.
-- A very short session is refused with a message, because there is nothing to shrink.
-- When two sessions match, the server stops and tells the agent to ask you which one. It does not pick.
+- A very short session gets no capsule, because there is nothing to shrink. The answer still says where to save the handoff, and the agent writes it from the conversation.
+- Without a session id, the server uses the session of this project that was written in the last 10 minutes and has your handoff request among its last messages. When two match, or none does, it stops, lists the sessions with their times, and tells the agent to ask you which one. It does not pick.
 
 ## Feedback
 

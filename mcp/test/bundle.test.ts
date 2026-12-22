@@ -128,9 +128,10 @@ test('the check line in the README works from the mcp folder, as written', () =>
   assert.ok(!run.stdout.includes('FOUND'))
 })
 
-test('the claude mcp add line points at the built file in mcp/dist', () => {
+test('the claude mcp add line is for every project and points at the built file in mcp/dist', () => {
   const line = readme.find((l) => l.startsWith('claude mcp add'))!
   assert.ok(line, 'no claude mcp add line in the README')
+  assert.ok(line.startsWith('claude mcp add --scope user vantacore -- node '), line)
   assert.ok(line.endsWith('/VantaCore/mcp/dist/vantacore-mcp.mjs'), line)
 })
 

@@ -50,6 +50,7 @@ const pathA3 = put(dirA, ID_A3, session(user('first thing'), assistant('ok'), co
 const pathB = put(dirB, ID_B, session(user('other project'), assistant('ok')))
 put(dirTwins, ID_T1, session(user('continue'), assistant('ok')), 5)
 put(dirTwins, ID_T2, session(user('continue'), assistant('ok')), 6)
+put(dirTwins, ID_A1, session(user('something else'), assistant('ok')), 4) // live too, but without the request
 put(dirMany, '88888888-8888-4888-8888-888888888881', session(command('/usage')), 1)
 put(dirMany, '88888888-8888-4888-8888-888888888882', session(command('/usage')), 2)
 put(dirMany, '88888888-8888-4888-8888-888888888883', session(command('/usage')), 3)
@@ -104,6 +105,25 @@ test('listSessions: the last message is cut to 200 characters', () => {
   const dir = join(work, 'proj-long')
   put(dir, ID_A1, session(user('x'.repeat(500)), assistant('ok')))
   assert.equal(listSessions(root, dir)[0].lastUserMessage.length, 200)
+})
+
+test('listSessions: a project folder that is a link to outside is not listed', { skip: !linked }, () => {
+  const dir = join(work, 'proj-linked')
+  symlinkSync(outside, join(root, projectSlug(dir)), 'junction')
+  assert.deepEqual(listSessions(root, dir), [])
+  assert.throws(() => resolveSession({ message: 'secret plan', root, projectDir: dir, now }), (e: Error) => e instanceof SessionError && !e.message.includes('secret plan'))
+})
+
+test('listSessions: a session file that is a link to outside is not listed', (t) => {
+  const dir = join(work, 'proj-linked-file')
+  put(dir, ID_A1, session(user('real work'), assistant('ok')), 5)
+  try {
+    symlinkSync(outsideFile, join(root, projectSlug(dir), `${ID_X}.jsonl`), 'file')
+  } catch {
+    t.skip('this machine does not let this user make file links')
+    return
+  }
+  assert.deepEqual(listSessions(root, dir).map((s) => s.id), [ID_A1])
 })
 
 test('listSessions: the cut never leaves half an emoji', () => {

@@ -4,6 +4,14 @@
   "description": "Local MCP server that runs the VantaCore engine on a Claude Code session file.",
   "type": "module",
   "license": "MIT",
+  "author": "VULLKI",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Vullki/VantaCore.git",
+    "directory": "mcp"
+  },
+  "homepage": "https://github.com/Vullki/VantaCore/tree/main/mcp#readme",
+  "bugs": "https://github.com/Vullki/VantaCore/issues",
   "engines": {
     "node": ">=22"
   },

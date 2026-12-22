@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readlinkSync, symlinkSync, mkdtempSync, readdirS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { keyParts } from '../src/capsule.ts'
 import { projectSlug, SessionError } from '../src/sessions.ts'
 import { findSessions, handoffCapsule, toAnswer, type Context } from '../src/tools.ts'
 import { assistant, queued, session, toolCall, user } from './fixture.ts'
@@ -12,6 +13,7 @@ const ID_MIXED = '22222222-2222-4222-8222-222222222222'
 const ID_SECRET = '33333333-3333-4333-8333-333333333333'
 const ID_SHORT = '44444444-4444-4444-8444-444444444444'
 const ID_QUEUED = '55555555-5555-4555-8555-555555555555'
+const ID_BUSY = '66666666-6666-4666-8666-666666666666'
 const KEY = 'sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
 
 const temp = mkdtempSync(join(tmpdir(), 'vantacore-mcp-tools-'))
@@ -102,12 +104,38 @@ test('work done after a request typed while the agent was working stays; the req
 test('a request that asks for more is kept', async () => {
   const out = await handoffCapsule({ session: ID_MIXED, handoff_request: 'rename the feed, then handoff', only_handoff: false }, ctx)
   assert.match(out, /handoff request: kept, it asked for more than the handoff\n/)
-  assert.match(out, /rename the feed/)
+  assert.match(out, /last user message:\nrename the feed, then handoff\n/)
+  assert.match(out, /last assistant reply:\n.*Renamed the feed to tides\.ts\./, 'the work done for it is there too')
 })
 
 test('a request that is not in the file leaves nothing out and says so', async () => {
   const out = await handoffCapsule({ session: ID_MIXED, handoff_request: 'something nobody typed' }, ctx)
   assert.match(out, /\nhandoff request: not found in the file, nothing left out; WHERE IT STOPPED may show the request itself\n/)
+})
+
+test('the key parts in the answer are cut at 16,000 characters', async () => {
+  // Many decisions, rules and open items, each about another file, in a session long enough for the engine to keep many of them.
+  const names = ['harbour', 'chart', 'station', 'importer', 'tide', 'offset', 'legend', 'picker', 'export', 'cache', 'axis', 'moon', 'gauge', 'pier', 'buoy', 'swell']
+  const name = (n: number): string => `${names[n % 16]} ${names[(n * 7 + 3) % 16]} ${names[(n * 5 + 1) % 16]}`
+  const place = (n: number): string => `for the ${name(n + 1)} page, the ${name(n + 4)} table and the ${name(n + 9)} view that the harbour office reads at station ${n}`
+  const round = (n: number): string[] => [
+    user(`Decision: we use the ${name(n)} table in src/decided-${n}.ts, ${place(n)}. Never change data/kept-${n}.csv, ${place(n + 20)}.`),
+    assistant([
+      `Fixed the ${name(n)} in src/fixed-${n}.ts, ${place(n + 40)}.`,
+      `Verified: the ${name(n + 3)} tests pass, ${place(n + 60)}.`,
+      `Still open: the ${name(n + 5)} in src/open-${n}.ts is not done, ${place(n + 80)}.`,
+      `Next step: add the ${name(n + 6)} to src/next-${n}.ts, ${place(n + 100)}.`,
+      `The ${name(n + 1)} numbers stay the same as before. `.repeat(200),
+    ].join('\n\n')),
+  ]
+  put(ID_BUSY, session(...Array.from({ length: 60 }, (_, n) => round(n)).flat()))
+  const out = await handoffCapsule({ session: ID_BUSY, handoff_request: 'x', only_handoff: false }, ctx)
+  const capsule = readFileSync(/^capsule: (.+)$/m.exec(out)![1], 'utf8')
+  assert.ok(keyParts(capsule, Infinity).length > 17000, 'the session is busy enough for this test')
+  const parts = out.slice(out.indexOf('## WHERE IT STOPPED'))
+  assert.equal(parts, keyParts(capsule, 16000))
+  assert.ok(parts.endsWith('\n(cut here; the rest is in the capsule file)'))
+  assert.ok(parts.length > 15000 && parts.length < 16100, String(parts.length))
 })
 
 test('no secret gets through', async () => {

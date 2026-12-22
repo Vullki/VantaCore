@@ -14,7 +14,8 @@
 - **Docs.** `mcp/README.md` and `mcp/CHANGELOG.md`, and a short section in this README.
 
 ### Known limits
-- Claude Code sessions only. A very short session is refused, and when two sessions match the server stops and tells the agent to ask you which one.
+- Claude Code sessions only. A very short session gets no capsule; the agent writes the handoff from the conversation.
+- Without a session id, the server uses the session written in the last 10 minutes that has the handoff request. When two match, or none does, it stops and tells the agent to ask you which one.
 - The npm package and the Claude Code plugin are not published yet. The server installs from source.
 
 ---
