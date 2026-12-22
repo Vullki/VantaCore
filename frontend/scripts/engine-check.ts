@@ -999,6 +999,12 @@ bracketCases.push(
   ['escaped quotes on the last line of a string', toolTurns('Tool call: write_file\nargs: {"path":"a.ts","content":"if (x) {\nlog(\\"done\\") }"}', replyAfterTools)],
   ['an unclosed { in a string over two lines', toolTurns('Tool call: write_file\nargs: {"path":"a.ts","content":"if (x) {\nlog(1)"}', replyAfterTools)],
   ['a JSON export with a tool result inside its parts', partsExport],
+  ['escaped quotes around a { in a result', toolTurns('Tool call: run_command\nresult: {"stdout":"say \\"{\\" now"}', replyAfterTools)],
+  ['a result cut before its last }', toolTurns('Tool call: read_file\nresult: {"path":"a});","content": 1', replyAfterTools)],
+  ['unescaped quotes in a result, before a second call', toolTurns('Tool call: run_command\nresult: {"stdout":"a 5" pipe"}', 'Reading the next file.', 'Tool call: read_file\nresult: {"a":"}"}', replyAfterTools)],
+  ['a search with an unclosed [ and no result', toolTurns('exec: Grep foo[', replyAfterTools)],
+  ['a search with an unclosed [ right above a second call', toolTurns('exec: Grep foo[\nexec: Bash ls\n{"ok":true,"tool":"Bash","summary":"ok"}', replyAfterTools)],
+  ['a search with an unclosed [ and a result: line', toolTurns('exec: Grep foo[\nresult: {"count":2}', replyAfterTools)],
 )
 for (const [name, transcript] of bracketCases) {
   const reply = lastReplyOf(transcript)
@@ -1012,11 +1018,25 @@ check('brackets: a multi-line JSON payload is removed whole and the reply stays'
 const readTools = (body: string): { prose: string; summaries: string[] } => (new Singularity() as unknown as { stripToolPayloads(text: string): { prose: string; summaries: string[] } }).stripToolPayloads(body)
 const execCases: Array<[string, string]> = [
   ['pretty JSON arguments', 'exec: run_command {\n  "env": {"CI": "1"},\n  "command": "PAYLOAD-CMD",\n  "cwd": "tidal"\n}'],
+  ['a pretty JSON list', 'exec: apply_edits [\n  {\n    "a": 1\n  },\n  {\n    "note": "PAYLOAD"\n  }\n]'],
   ['a command over several lines', 'exec: Bash node -e "if (x) {\nPAYLOAD_CALL(1)\n}"\n{"ok":true,"tool":"Bash","summary":"ok"}'],
 ]
 for (const [name, block] of execCases) {
   const { prose } = readTools(`${block}\n\n${replyAfterTools}`)
   check(`brackets: exec with ${name} leaves only the reply`, prose.trim() === replyAfterTools, JSON.stringify(prose.slice(0, 200)))
+}
+// Unescaped quotes inside a result are not JSON: reading it as JSON must not run on into the reply or stop early.
+const quoteReply = 'The parser in tidal/src/feed.ts now accepts "}" at the end.'
+const looseResult = readTools(`Tool call: run_command\nresult: {"stdout":"pipe is 5" wide"}\n\n${quoteReply}`).prose
+check('brackets: a result with an unescaped quote keeps a reply that quotes a }', looseResult.trim() === quoteReply, JSON.stringify(looseResult))
+const looseResults: Array<[string, string]> = [
+  ['code that compares with "}"', '{"content":"function a() {\n  if (c === "}") return\n  PAYLOAD_CALL()\n}","ok":true}'],
+  ['a regex holding one quote', '{"path":"a.ts","content":"const marks = [1, 2];\nlog(/["\']/);\nPAYLOAD_CALL();"}'],
+  ['an error message that quotes a }', '{\n  "ok": true,\n  "stdout": "Unexpected token { PAYLOAD\nerror: missing "}" near PAYLOAD",\n  "stderr": "",\n  "cwd": "tidal"\n}'],
+]
+for (const [name, result] of looseResults) {
+  const { prose } = readTools(`Tool call: run_command\nresult: ${result}\n\n${replyAfterTools}`)
+  check(`brackets: a result with ${name}, unescaped, leaves only the reply`, prose.trim() === replyAfterTools, JSON.stringify(prose))
 }
 const twoExecs = readTools('exec: Bash cat ${A}/a.ts\nexec: Bash cat ${B}/b.ts\n{"ok":true,"tool":"Bash","summary":"ok"}').summaries
 check('brackets: two exec lines in a row stay two commands', twoExecs.length === 2, JSON.stringify(twoExecs))
@@ -1024,6 +1044,12 @@ const execThenBracket = readTools(`exec: Bash echo a\nexec: Grep foo[\n{"ok":tru
 check('brackets: an unclosed [ on the second exec line keeps the reply', execThenBracket.includes(replyAfterTools), JSON.stringify(execThenBracket))
 const execThenProse = readTools('exec: Bash echo ${HOME}\nPatched the [retry] handler; tests pass.').prose
 check('brackets: prose with [ ] right under an exec line is kept', execThenProse.includes('Patched the [retry] handler'), JSON.stringify(execThenProse))
+// Many cut results in one reply must not use up the reading that a later, whole block needs.
+const wholeAfter = `exec: Bash cat feed.ts\n{"ok":true,"tool":"Bash","summary":"if (late) {"}\n\n${replyAfterTools}`
+const cutResults = (count: number, header: string): string => Array.from({ length: count }, (_, index) => `${header}result: {"path":"tide-${index}});","ok":true`).join('\n\n')
+const cutRows = Array.from({ length: 40 }, (_, index) => `{"path":"tide-${index}.csv","content":"});","ok":true`).join('\n\n')
+check('brackets: 40 cut rows and a long note before a whole block still leave the reply', readTools(`${cutRows}\n\n${'The tide table was checked again. '.repeat(90)}\n\n${wholeAfter}`).prose.includes(replyAfterTools))
+check('brackets: 4,000 cut calls before a whole one still leave the reply', readTools(`${cutResults(4000, 'Tool call: read_file\n')}\n\n${wholeAfter}`).prose.includes(replyAfterTools))
 // Linear: one long cut JSON line full of escaped quotes and no closing quote.
 const cutJsonLine = toolTurns(`Tool call: read_file\nresult: {"content":"${'\\"tide\\" { '.repeat(60_000)}`, replyAfterTools)
 const cutJsonMs = Math.min(...[0, 1].map(() => timeMs(() => new Singularity().process(cutJsonLine))))

@@ -1524,7 +1524,7 @@ export class Singularity {
     const kept: string[] = []
     const summaries: string[] = []
     // Reading a block as JSON can fail and be repeated from the next line: a shared allowance keeps many broken blocks linear.
-    const allowance = { chars: text.length * 8 }
+    const allowance = { chars: Math.max(text.length * 8, 2_000_000) }
     let index = 0
     while (index < lines.length) {
       const trimmed = lines[index].trim()
@@ -1557,49 +1557,73 @@ export class Singularity {
     return (trimmed.startsWith('{') || trimmed.startsWith('[')) && this.isToolPayload(trimmed)
   }
 
+  /** Counts every bracket on one line, whatever it is part of. */
+  private rawBrackets(line: string): { opens: number; closes: number } {
+    return { opens: (line.match(/[{[]/g) ?? []).length, closes: (line.match(/[}\]]/g) ?? []).length }
+  }
+
   /**
-   * Counts the brackets on one line. With `asJson`, brackets inside a "string" are text, and `inString` carries a string
-   * that runs on to the next line (exports that print real newlines). Without it, every bracket counts.
+   * Counts the brackets that shape the JSON on one line: those inside a "string" are text, and `inString` carries a
+   * string that runs on to the next line (exports that print real newlines). `broken` means a quote sits where JSON
+   * cannot have one (right after a closing bracket, or before anything but `, : } ]`), so the text is not JSON.
    */
-  private brackets(line: string, inString: boolean, asJson: boolean): { opens: number; closes: number; inString: boolean } {
+  private jsonBrackets(line: string, depth: number, inString: boolean): { opens: number; closes: number; inString: boolean; broken: boolean } {
     let opens = 0
     let closes = 0
     let quoted = inString
+    let broken = false
+    let last = ''
     for (let index = 0; index < line.length; index += 1) {
       const char = line[index]
-      if (asJson && quoted && char === '\\') index += 1
-      else if (asJson && char === '"') quoted = !quoted
-      else if (quoted) continue
-      else if (char === '{' || char === '[') opens += 1
+      if (quoted) {
+        if (char === '\\') index += 1
+        else if (char === '"') {
+          quoted = false
+          last = char
+        }
+        continue
+      }
+      if (char === ' ' || char === '\t' || char === '\r') continue
+      const inside = depth + opens - closes > 0
+      if (char === '"') {
+        if (last === '}' || last === ']') broken = true
+        quoted = true
+        continue
+      }
+      if (inside && last === '"' && !',:}]'.includes(char)) broken = true
+      if (char === '{' || char === '[') opens += 1
       else if (char === '}' || char === ']') closes += 1
+      last = char
     }
-    return { opens, closes, inString: quoted }
+    return { opens, closes, inString: quoted, broken }
   }
 
-  /** Reads the block as JSON first. JSON that never closes (a cut export) has no true end, so there every bracket counts. */
+  /** Reads the block as JSON first. Text that isn't whole JSON (a cut export, unescaped quotes) falls back to counting every bracket. */
   private consumeToolBlock(lines: string[], start: number, allowance: { chars: number }): number {
     return this.toolBlockEnd(lines, start, allowance) ?? this.toolBlockEnd(lines, start) ?? lines.length
   }
 
   /**
-   * The line after the block. With an allowance the block is read as JSON, and the answer is null when it is still open
-   * at the end of the turn, at the next tool line, or when the allowance runs out.
+   * The line after the block. With an allowance the block is read as JSON, and the answer is null when it is not JSON,
+   * is still open at the end of the turn or at the next tool line, or when the allowance runs out.
    */
   private toolBlockEnd(lines: string[], start: number, allowance?: { chars: number }): number | null {
-    const asJson = allowance !== undefined
     // An `exec:` line on its own shows a command or a search pattern: its brackets are not JSON.
-    const alone = /^\s*exec:/i.test(lines[start] ?? '') && /^\s*(?:$|[[{]|exec:)/i.test(lines[start + 1] ?? '')
+    const alone = /^\s*exec:/i.test(lines[start] ?? '') && /^(?:\s*$|[[{]|\s*(?:exec|args|result|tool\s*call)\s*:)/i.test(lines[start + 1] ?? '')
     const first = alone ? '' : lines[start] ?? ''
     let depth = 0
     let inString = false
-    const count = (line: string): { opens: number; closes: number; inString: boolean } => {
-      const found = this.brackets(line, inString, asJson)
+    let broken = false
+    const count = (line: string): { opens: number; closes: number } => {
+      const found = allowance ? this.jsonBrackets(line, depth, inString) : { ...this.rawBrackets(line), inString: false, broken: false }
       depth += found.opens - found.closes
-      inString = depth > 0 && found.inString
+      // A quote left open outside any bracket is a command running over several lines, not JSON.
+      broken ||= found.broken || (found.inString && depth <= 0)
+      inString = found.inString
       return found
     }
-    // A quote left open outside any bracket is a command running over several lines, not JSON.
-    if (count(first).inString && depth <= 0 && asJson) return null
+    count(first)
+    if (broken) return null
     let sawJson = /[{[]/.test(first)
     let index = start + 1
     const pendingResult = (): boolean => {
@@ -1622,7 +1646,7 @@ export class Singularity {
       const trimmed = raw.trim()
       const toolLine = /^(?:tool\s*call\s*:|exec:\s+\S)/i.test(trimmed)
       if (toolLine && depth <= 0) break
-      if (toolLine && asJson) return null
+      if (toolLine && allowance) return null
       if (trimmed === '' && depth <= 0 && sawJson) {
         if (pendingResult()) continue
         break
@@ -1635,6 +1659,7 @@ export class Singularity {
           if (!json) break
         }
         count(raw)
+        if (broken) return null
         if (/[{[]/.test(raw)) sawJson = true
         index += 1
         if (/[{[]/.test(raw) && depth <= 0 && !pendingResult()) break
@@ -1642,13 +1667,14 @@ export class Singularity {
       }
       const wasOpen = depth > 0
       const { opens, closes } = count(raw)
+      if (broken) return null
       const jsonToken = opens > 0 || closes > 0 || /^[[\]"'{},]/.test(trimmed) || /^\s+\S/.test(raw)
       if (!jsonToken && !wasOpen) break
       if (opens > 0 || closes > 0) sawJson = true
       index += 1
       if (sawJson && depth <= 0 && closes > 0 && !pendingResult()) break
     }
-    return asJson && depth > 0 ? null : index
+    return allowance && depth > 0 ? null : index
   }
 
   private renderDetailSnippet(segment: Segment, entries: ReferenceEntry[]): string | null {
