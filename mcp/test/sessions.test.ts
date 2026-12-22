@@ -106,6 +106,12 @@ test('listSessions: the last message is cut to 200 characters', () => {
   assert.equal(listSessions(root, dir)[0].lastUserMessage.length, 200)
 })
 
+test('listSessions: the cut never leaves half an emoji', () => {
+  const dir = join(work, 'proj-emoji')
+  put(dir, ID_A1, session(user(`${'x'.repeat(199)}\u{1F30A} fix it`), assistant('ok')))
+  assert.equal(listSessions(root, dir)[0].lastUserMessage, `${'x'.repeat(199)}\u{1F30A}`)
+})
+
 test('an id is found in any project folder', () => {
   assert.equal(resolveSession({ ref: ID_B, message: 'x', root, projectDir: dirA, now }).path, pathB)
 })

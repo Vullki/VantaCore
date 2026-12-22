@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, parse, resolve } from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import { prepareOutput } from '../src/output.ts'
 import { SessionError } from '../src/sessions.ts'
@@ -77,6 +77,32 @@ test('a leading ~ means the home folder, never a folder named ~', () => {
   }
   assert.equal(prepareOutput({ dir: '~', projectDir, now, home }).handoffPath, join(home, '2026-01-05-1410-handoff.md'))
   assert.equal(existsSync(join(projectDir, '~')), false)
+})
+
+test('on Windows a Git Bash path means the same folder, never one named after the drive', { skip: process.platform !== 'win32' }, () => {
+  const bash = (path: string): string => `/${path[0].toLowerCase()}${path.slice(2).replaceAll('\\', '/')}` // C:\x\y -> /c/x/y
+  const stray = resolve(bash(parse(custom).root)) // what Windows itself makes of /c: C:\c
+  const wasThere = existsSync(stray)
+  try {
+    assert.equal(prepareOutput({ dir: bash(custom), projectDir, now }).handoffPath, join(custom, '2026-01-05-1410-handoff.md'))
+    assert.equal(existsSync(custom), true)
+    assert.equal(prepareOutput({ dir: bash(join(projectDir, '.handoff')), projectDir, now }).ignored, true, "the project's own folder is still the default one")
+    // Windows refuses to make a drive's root folder; the error shows what the bare letter became.
+    for (const dir of ['/c', '/C/']) assert.throws(() => prepareOutput({ dir, projectDir, now }), (e: Error) => e instanceof SessionError && e.message.includes('folder C:\\ '), dir)
+    assert.equal(existsSync(resolve(bash(custom))), false)
+    assert.equal(existsSync(stray), wasThere)
+  } finally {
+    if (!wasThere) rmSync(stray, { recursive: true, force: true })
+  }
+})
+
+test('folders the server makes are private to the user', { skip: process.platform === 'win32' && 'Windows has no such modes' }, () => {
+  const mode = (path: string): number => statSync(path).mode & 0o777
+  prepareOutput({ projectDir, now })
+  assert.equal(mode(join(projectDir, '.handoff')), 0o700)
+  prepareOutput({ dir: join(custom, 'inner'), projectDir, now })
+  assert.equal(mode(custom), 0o700)
+  assert.equal(mode(join(custom, 'inner')), 0o700)
 })
 
 test('a folder that cannot be made is a SessionError that names it', () => {

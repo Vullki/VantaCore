@@ -130,14 +130,36 @@ test('nothing else is touched', async () => {
   assert.match(out, /capsule: /)
 })
 
+test('a session too short to shrink: no capsule, a place for the handoff, and what to do', async () => {
+  const now = new Date(2026, 11, 22, 12, 30)
+  const dir = join(temp, 'short-notes')
+  const answer = (folderPath: string, git: string): string => `capsule: none, this session is too short to shrink
+write the handoff to: ${join(folderPath, '2026-12-22-1230-handoff.md')}
+session: ${ID_SHORT} (0.0 MB)
+kept out of git: ${git}
+
+Write the handoff from what you know of the conversation, and tell the user it was written without a capsule. Don't run this tool for this session again.`
+  const before = existsSync(handoffDir) ? files(handoffDir) : ['.gitignore']
+  assert.equal(await handoffCapsule({ session: ID_SHORT, handoff_request: 'hi' }, { ...ctx, now }), answer(handoffDir, 'yes'))
+  assert.deepEqual(files(handoffDir), before, 'no file but the ignore rule')
+  assert.equal(await handoffCapsule({ session: ID_SHORT, handoff_request: 'hi', output_dir: dir }, { ...ctx, now }), answer(dir, 'not by HANDOFF, check this folder'))
+  assert.deepEqual(files(dir), [])
+})
+
 test('a failed call leaves no folder and no file behind', async () => {
   const other = join(temp, 'work', 'nowhere')
   const home = join(env.CLAUDE_CONFIG_DIR, 'projects', projectSlug(other))
   mkdirSync(home, { recursive: true })
-  writeFileSync(join(home, ID_SHORT + '.jsonl'), session(user('hi'), assistant('hello')).join('\n') + '\n')
-  const failing = { ...ctx, projectDir: other }
-  await assert.rejects(handoffCapsule({ session: ID_SHORT, handoff_request: 'hi' }, failing), /too short/i)
-  await assert.rejects(handoffCapsule({ session: ID_SHORT, handoff_request: 'hi', output_dir: join(temp, 'chosen') }, failing), /too short/i)
+  writeFileSync(join(home, `${ID}.jsonl`), session(...work(), user('handoff'), assistant('On it.')).join('\n') + '\n')
+  const failing = { ...ctx, projectDir: other, now: new Date() }
+  const calls: [{ session?: string; handoff_request: string }, RegExp][] = [
+    [{ session: '99999999-9999-4999-8999-999999999999', handoff_request: 'handoff' }, /No session with id/],
+    [{ handoff_request: 'something nobody typed' }, /has this request/],
+  ]
+  for (const [args, text] of calls) {
+    await assert.rejects(handoffCapsule(args, failing), text)
+    await assert.rejects(handoffCapsule({ ...args, output_dir: join(temp, 'chosen') }, failing), text)
+  }
   assert.ok(!existsSync(other), 'no project folder or .handoff was made')
   assert.ok(!existsSync(join(temp, 'chosen')))
 })
@@ -157,6 +179,11 @@ test("the user's own folder is not kept out of git by HANDOFF", async () => {
   const out = await handoffCapsule({ session: ID, handoff_request: 'handoff', output_dir: dir }, ctx)
   assert.match(out, /kept out of git: not by HANDOFF, check this folder\n/)
   assert.ok(out.startsWith(`capsule: ${join(dir, '2026-12-22-0905-capsule.md')}`))
+})
+
+test('the capsule file is private to the user', { skip: process.platform === 'win32' && 'Windows has no such modes' }, async () => {
+  const out = await handoffCapsule({ session: ID, handoff_request: 'handoff', output_dir: join(temp, 'private') }, ctx)
+  assert.equal(statSync(/^capsule: (.+)$/m.exec(out)![1]).mode & 0o777, 0o600)
 })
 
 test('find_sessions: one line per session, newest first, message folded', () => {

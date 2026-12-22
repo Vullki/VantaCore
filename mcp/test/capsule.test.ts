@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { keyParts, makeCapsule } from '../src/capsule.ts'
-import { SessionError } from '../src/sessions.ts'
-import { assistant, session, toolCall, user } from './fixture.ts'
+import { assistant, session, toolCall, user, withScreenshots } from './fixture.ts'
 
 const filler = (n: number): string => `Checked the harmonic table for station ${n} against the harbour office constants: the offsets for the M2, S2 and K1 components agree, and the rounding for station ${n} stays within a minute of the reference clock, so the predicted high water at the ${n}0 metre mark holds.`
 
@@ -26,7 +25,7 @@ const HEADS = ['## WHERE IT STOPPED', '## CURRENT FINAL STATE', '## OPEN LOOPS /
   '## DO NOT REPEAT / DO NOT CHANGE', '## DECISION LOG', '## KEY COMMANDS / FILES / ARTIFACTS']
 
 test('key parts: six sections in capsule order, no clusters, no dictionary', async () => {
-  const { compressed } = await makeCapsule(sampleSession)
+  const { compressed } = (await makeCapsule(sampleSession))!
   const heads = keyParts(compressed).split('\n').filter((l) => l.startsWith('## '))
   assert.deepEqual(heads, HEADS)
 })
@@ -51,12 +50,27 @@ test('a short result has no cut line', () => {
   assert.ok(!keyParts(longCapsule, 100000).includes('cut here'))
 })
 
-test('a session too short to shrink says what to do instead', async () => {
-  await assert.rejects(makeCapsule(session(user('hi')).join('\n')), (e: Error) =>
-    e instanceof SessionError && /write the handoff from what you know/i.test(e.message))
+test('nothing to shrink gives no capsule', async () => {
+  assert.equal(await makeCapsule(session(user('hi')).join('\n')), undefined)
+  assert.equal(await makeCapsule(''), undefined)
+  assert.equal(await makeCapsule('just some words\n'.repeat(500)), undefined, 'a file with no session lines')
 })
 
-test('a long text that is not a Claude Code session is refused the same way', async () => {
-  await assert.rejects(makeCapsule('just some words\n'.repeat(500)), (e: Error) =>
-    e instanceof SessionError && /write the handoff from what you know/i.test(e.message))
+test('a short session that opens with a pasted handoff is still too short', async () => {
+  const pasted = '# Handoff\n\n## WHERE IT STOPPED\nlast user message:\nFix the tide importer.\n\n## DECISION LOG\n- CSV, not JSON\n'
+  assert.equal(await makeCapsule(session(user(pasted), assistant('Read it.'), user('Go on.'), assistant('Going on.')).join('\n')), undefined)
+})
+
+test('a long session is shrunk whatever its first lines look like', async () => {
+  const lines = sampleSession.split('\n')
+  const starts: [string, string[]][] = [
+    ['over 4 MB of screenshots in the first message', [withScreenshots('Make the chart look like these.', 3, 1_450_000), ...lines]],
+    ['a broken line near the start', [...lines.slice(0, 2), '{"type":"assistant","sessionId":"s","message":{"role":"assi', ...lines.slice(2)]],
+    ['two lines glued together near the start', [lines[0] + lines[1], ...lines.slice(2)]],
+  ]
+  for (const [name, all] of starts) {
+    const result = await makeCapsule(all.join('\n'))
+    assert.ok(result, name)
+    assert.match(keyParts(result.compressed), /last user message:\nThanks\. Continue with the chart tomorrow\./, name)
+  }
 })

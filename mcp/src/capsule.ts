@@ -1,10 +1,9 @@
 // Runs the engine on a session and picks the parts of the capsule the agent reads.
 
-import { prepareInput } from '../../frontend/src/engine/prepareInput.ts'
+import { claudeCodeJsonlToTranscript } from '../../frontend/src/engine/readers/claudeCodeJsonl.ts'
 import { Singularity } from '../../frontend/src/engine/singularity.ts'
 import type { CompressionResult } from '../../frontend/src/engine/types.ts'
 import { sectionOf } from '../../frontend/scripts/capsule-helpers.ts'
-import { SessionError } from './sessions.ts'
 
 const KEY_SECTIONS = [
   '## WHERE IT STOPPED',
@@ -15,15 +14,15 @@ const KEY_SECTIONS = [
   '## KEY COMMANDS / FILES / ARTIFACTS',
 ]
 const CUT_NOTE = '(cut here; the rest is in the capsule file)'
-const TOO_SHORT = 'This session is too short to shrink into a capsule. Do not run it again: write the handoff from what you know of the conversation, and tell the user it was written without a capsule.'
 
-// The engine hands a small input back unchanged and without headings, so "no stop section" means "nothing was shrunk".
-export const makeCapsule = async (jsonl: string): Promise<CompressionResult> => {
-  const prepared = prepareInput(jsonl)
-  if (prepared.format !== 'claude-code-jsonl') throw new SessionError(TOO_SHORT)
-  const result = new Singularity().process(prepared.text)
-  if (!result.compressed.split('\n').some((line) => line.startsWith('## WHERE IT STOPPED'))) throw new SessionError(TOO_SHORT)
-  return result
+/**
+ * The capsule of a session, or undefined when there is nothing to shrink: the engine hands a small input back as it is.
+ * The caller knows this is a session file, so the reader runs without the engine's check of the first lines,
+ * which a few large screenshots or one broken line can fail.
+ */
+export const makeCapsule = async (jsonl: string): Promise<CompressionResult | undefined> => {
+  const result = new Singularity().process(claudeCodeJsonlToTranscript(jsonl).transcript)
+  return result.compressed.startsWith('# VantaCore Memory Capsule') ? result : undefined
 }
 
 /** The six sections a handoff is written from, in capsule order, cut at a line end when longer than `limit`. */

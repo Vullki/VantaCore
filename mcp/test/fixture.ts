@@ -8,6 +8,18 @@ const base = { sessionId: 'session-fixture', isSidechain: false, cwd: '/work/tid
 export const user = (text: string): string =>
   JSON.stringify({ ...base, type: 'user', uuid: id(), message: { role: 'user', content: text } })
 
+// A message with pasted screenshots; `size` is the length of each one's base64 text.
+export const withScreenshots = (text: string, count: number, size: number): string =>
+  JSON.stringify({
+    ...base,
+    type: 'user',
+    uuid: id(),
+    message: {
+      role: 'user',
+      content: [{ type: 'text', text }, ...Array.from({ length: count }, () => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(size) } }))],
+    },
+  })
+
 export const assistant = (text: string): string =>
   JSON.stringify({ ...base, type: 'assistant', uuid: id(), message: { role: 'assistant', model: 'fixture-model', content: [{ type: 'text', text }] } })
 

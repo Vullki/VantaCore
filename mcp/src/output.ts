@@ -20,6 +20,9 @@ const pad = (n: number): string => String(n).padStart(2, '0')
 const resolveDir = (dir: string, projectDir: string, home: string): string => {
   const tilde = /^~(?:[\\/]+(.*))?$/.exec(dir)
   if (tilde) return resolve(home, tilde[1] ?? '')
+  // Git Bash, the agent's shell on Windows, writes C:\x as /c/x; Windows would read that as C:\c\x.
+  const drive = process.platform === 'win32' && /^\/([a-z])(\/.*)?$/i.exec(dir)
+  if (drive) return resolve(`${drive[1].toUpperCase()}:${drive[2] ?? '/'}`)
   return isAbsolute(dir) ? dir : resolve(projectDir, dir)
 }
 
@@ -40,7 +43,7 @@ export const prepareOutput = (o: OutputOptions): { capsulePath: string; handoffP
   const own = relative(defaultFolder, chosen) === ''
   const folder = own ? defaultFolder : chosen
   try {
-    mkdirSync(folder, { recursive: true })
+    mkdirSync(folder, { recursive: true, mode: 0o700 }) // the files hold a private conversation
   } catch {
     throw new SessionError(`The folder ${folder} could not be created. ${OTHER_FOLDER}`)
   }

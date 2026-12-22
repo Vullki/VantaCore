@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { projectSlug } from '../src/sessions.ts'
+import { assistant, session, toolCall, user } from './fixture.ts'
 
 const temp = mkdtempSync(join(tmpdir(), 'vantacore-mcp-stdio-'))
 const projectDir = join(temp, 'work')
@@ -109,6 +110,28 @@ test('find_sessions over the wire, and every stdout line is JSON', async () => {
   assert.match(result.content[0].text, /ask the user for the session file/i)
   assert.ok(s.out.length >= 2)
   for (const line of s.out) JSON.parse(line)
+  s.child.stdin.end()
+  await s.closed
+})
+
+test('no answer and no capsule file holds half an emoji', async () => {
+  const dir = join(temp, 'waves')
+  const folder = join(temp, 'claude', 'projects', projectSlug(dir))
+  mkdirSync(folder, { recursive: true })
+  const id = '99999999-1111-4111-8111-111111111111'
+  const checked = Array.from({ length: 40 }, (_, i) => `Checked the harmonic table for station ${i} against the harbour office constants.`).join(' ')
+  // The engine cuts a long command by length, here in the middle of an emoji.
+  const command = `npm run build -- --label=${'\u{1F30A}'.repeat(100)}`
+  writeFileSync(join(folder, `${id}.jsonl`), session(user(`${'x'.repeat(199)}\u{1F30A} fix it`), assistant(checked), ...toolCall('Bash', { command }, 'ok'), assistant(`Built. ${checked}`)).join('\n') + '\n')
+  const s = start({ projectDir: dir })
+  await s.init()
+  const found = (await s.call('tools/call', { name: 'find_sessions', arguments: {} })).result.content[0].text as string
+  const made = (await s.call('tools/call', { name: 'handoff_capsule', arguments: { session: id, handoff_request: 'handoff' } })).result.content[0].text as string
+  assert.ok(found.isWellFormed(), 'find_sessions')
+  assert.ok(made.includes('--label=\u{1F30A}'), 'the command is in the answer')
+  assert.ok(made.isWellFormed(), 'handoff_capsule')
+  const capsule = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(/^capsule: (.+)$/m.exec(made)![1]))
+  assert.ok(capsule.includes('--label=\u{1F30A}'), 'the command is in the capsule')
   s.child.stdin.end()
   await s.closed
 })

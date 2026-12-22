@@ -17,7 +17,7 @@ export interface SessionInfo {
 
 const DEFAULT_LIMIT = 10
 const LIVE_MS = 10 * 60 * 1000 // without an id, a session written this recently can be the current one
-const MESSAGE_CHARS = 200
+const MESSAGE_START = /^[\s\S]{0,200}/u // counted in whole characters, so no emoji is cut in half
 const MATCH_LOOKBACK = 3 // the same window leaveOutRequest uses
 const TAIL = 8
 const ID = /^[0-9a-f-]{36}$/i
@@ -53,7 +53,7 @@ const readSession = (path: string): { lines: string[]; stat: Stats } | undefined
 const lastTyped = (lines: string[]): string | undefined => {
   let turns = lastHumanTurns(lines, TAIL)
   if (turns.length === TAIL && turns.every((turn) => turn.command)) turns = lastHumanTurns(lines, Infinity) // a long run of commands
-  return turns.find((turn) => !turn.command)?.text.slice(0, MESSAGE_CHARS)
+  return turns.find((turn) => !turn.command)?.text.match(MESSAGE_START)?.[0]
 }
 
 const describe = (path: string, stat: Stats, lastUserMessage: string): SessionInfo => {
