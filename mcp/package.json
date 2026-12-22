@@ -4,9 +4,18 @@
   "description": "Local MCP server that runs the VantaCore engine on a Claude Code session file.",
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=22" },
-  "bin": { "vantacore-mcp": "dist/vantacore-mcp.mjs" },
-  "files": ["dist", "README.md", "CHANGELOG.md", "LICENSE"],
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "vantacore-mcp": "dist/vantacore-mcp.mjs"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
   "scripts": {
     "test": "node --experimental-strip-types --test \"test/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
@@ -15,7 +24,13 @@
   "devDependencies": {
     "@modelcontextprotocol/server": "2.6.0",
     "@types/node": "^24",
+    "ajv": "8.18.0",
+    "ajv-formats": "3.0.1",
+    "content-type": "1.0.5",
     "esbuild": "0.28.2",
+    "fast-deep-equal": "3.1.3",
+    "fast-uri": "3.1.9",
+    "json-schema-traverse": "1.0.0",
     "typescript": "~5.9.3",
     "zod": "^4"
   }

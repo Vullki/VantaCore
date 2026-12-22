@@ -18,18 +18,18 @@ git clone https://github.com/Vullki/VantaCore.git
 cd VantaCore/mcp
 npm ci
 npm run build
-claude mcp add vantacore -- node /full/path/to/VantaCore/mcp/dist/vantacore-mcp.mjs
+claude mcp add vantacore -- node /full/path/to/VantaCore/dist/vantacore-mcp.mjs
 ```
 
 `npm run build` writes two files into `mcp/dist/`: `vantacore-mcp.mjs` (the whole server in one file) and `THIRD_PARTY_LICENSES.txt`. The file runs with plain `node` and needs no `node_modules`.
 
 ## Nothing leaves your machine
 
-- **It reads** the sessions folder of your project, `<Claude config>/projects/<project>/`, and a `.jsonl` file under `<Claude config>/projects/` when you name one by path. `<Claude config>` is `CLAUDE_CONFIG_DIR`, or `~/.claude`. A file that leads outside that folder is refused.
-- **It writes** the capsule file, and a `.gitignore` with the line `*` in `.handoff/` of your project, so the capsule stays out of git. You can name another folder. Nothing is overwritten: a second handoff gets a new name.
-- **It sends nothing.** There is no network code and no telemetry. The build fails if the bundle holds `fetch(`, `WebSocket` or `child_process`, or imports anything but `node:fs`, `node:os`, `node:path`, `node:process` and `node:url`.
+- **It reads** session files under `<Claude config>/projects/`, and nothing outside it. Without a session id it reads your project's folder there. A session you name by id is looked up in every project folder under `projects/`, not only this project's. A session you name by path must be a `.jsonl` file under `projects/`. `<Claude config>` is `CLAUDE_CONFIG_DIR`, or `~/.claude`. A file that leads outside `projects/` is refused.
+- **It writes** the capsule file. In the default `.handoff/` folder of your project it also makes a `.gitignore` with the line `*`, so the files stay out of git. In a folder you name, nothing keeps the files out of git, and the answer says so. Nothing is overwritten: a second handoff gets a new name.
+- **It sends nothing.** There is no network code and no telemetry. The bundle also holds a few packages the MCP SDK carries inside its own files; `THIRD_PARTY_LICENSES.txt` lists them. The build fails if the bundle holds `fetch(`, `WebSocket` or `child_process`, or imports anything but `node:fs`, `node:os`, `node:path`, `node:process` and `node:url`.
 
-Check it yourself on the built file. This line works in Bash, PowerShell and cmd, on Windows, macOS and Linux:
+Check it yourself on the built file. Run it from the `mcp` folder, where the install steps above end. This line works in Bash, PowerShell and cmd, on Windows, macOS and Linux:
 
 ```
 node -e "const t=require('fs').readFileSync(process.argv[1],'utf8');console.log('imports:',[...new Set([...t.matchAll(/from\s*[\x22'](node:[a-z_/]+)[\x22']/g)].map(m=>m[1]))].join(' '));for(const w of ['fetch(','WebSocket','child_process'])console.log(w,t.includes(w)?'FOUND':'absent')" mcp/dist/vantacore-mcp.mjs
@@ -41,7 +41,7 @@ It prints the outside imports and then `absent` for each of the three words. For
 
 - Claude Code sessions only, for now.
 - A very short session is refused with a message, because there is nothing to shrink.
-- When two sessions match, the server asks you which one. It does not pick.
+- When two sessions match, the server stops and tells the agent to ask you which one. It does not pick.
 
 ## Feedback
 

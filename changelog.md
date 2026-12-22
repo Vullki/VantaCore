@@ -14,7 +14,7 @@
 - **Docs.** `mcp/README.md` and `mcp/CHANGELOG.md`, and a short section in this README.
 
 ### Known limits
-- Claude Code sessions only. A very short session is refused, and when two sessions match the server asks which one.
+- Claude Code sessions only. A very short session is refused, and when two sessions match the server stops and tells the agent to ask you which one.
 - The npm package and the Claude Code plugin are not published yet. The server installs from source.
 
 ---

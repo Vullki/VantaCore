@@ -26,17 +26,30 @@ export const checkBundleText = (text) => {
   if (found.length > 0) throw new Error(`The bundle holds network or process code: ${found.join(', ')}.`)
 }
 
-// The packages that ended up in the bundle, read from the files esbuild says it used.
-const bundledPackages = (metafile) => {
-  const folders = new Map()
-  for (const path of Object.keys(metafile.inputs)) {
-    const at = path.lastIndexOf('node_modules/')
-    if (at === -1) continue
-    const parts = path.slice(at + 'node_modules/'.length).split('/')
-    const name = parts[0].startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0]
-    folders.set(name, resolve(root, path.slice(0, at + 'node_modules/'.length), name))
+const MARKER = /\/\/#region [^\n]*?node_modules\/\.pnpm\/((?:@[^+/]+\+)?[^@/+]+)@([^_/]+)/g
+
+// The packages that ended up in the bundle. Direct ones come from the folders esbuild used; the SDK also
+// carries other packages inside its own files and marks each with a `//#region .../.pnpm/<name>@<version>` comment.
+export const bundledPackages = (metafile, base = root) => {
+  const found = new Map()
+  for (const output of Object.values(metafile.outputs)) {
+    for (const [path, used] of Object.entries(output.inputs)) {
+      if (!(used.bytesInOutput > 0)) continue
+      const at = path.lastIndexOf('node_modules/')
+      if (at !== -1) {
+        const parts = path.slice(at + 'node_modules/'.length).split('/')
+        const name = parts[0].startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0]
+        const folder = resolve(base, path.slice(0, at + 'node_modules/'.length), name)
+        const { version } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'))
+        found.set(`${name}@${version}`, { name, version, folder })
+      }
+      for (const [, raw, version] of readFileSync(resolve(base, path), 'utf8').matchAll(MARKER)) {
+        const name = raw.replace('+', '/') // @scope+name is how pnpm writes @scope/name
+        if (!found.has(`${name}@${version}`)) found.set(`${name}@${version}`, { name, version })
+      }
+    }
   }
-  return [...folders].sort(([a], [b]) => a.localeCompare(b)).map(([name, folder]) => ({ name, folder }))
+  return [...found.values()].sort((a, b) => `${a.name}@${a.version}`.localeCompare(`${b.name}@${b.version}`))
 }
 
 const fileText = (folder, pattern) => readdirSync(folder)
@@ -44,14 +57,21 @@ const fileText = (folder, pattern) => readdirSync(folder)
   .sort()
   .map((file) => ({ file, text: readFileSync(join(folder, file), 'utf8').trim() }))
 
-export const makeNotices = (metafile) => {
-  const parts = ['Third-party software in vantacore-mcp.mjs. Each package is bundled unchanged.\n']
-  for (const { name, folder } of bundledPackages(metafile)) {
-    const pkg = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'))
+/** Notice text for packages `[{ name, version, folder? }]`; a package without a folder is read from `modules/<name>` and must be at exactly that version. */
+export const makeNotices = (packages, modules = join(root, 'node_modules')) => {
+  const parts = ['Third-party packages whose code is in vantacore-mcp.mjs. Some are carried inside another package; they are listed too.\n']
+  for (const { name, version, folder = join(modules, name) } of packages) {
+    let pkg
+    try {
+      pkg = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'))
+    } catch {
+      throw new Error(`The bundled package ${name}@${version} is not installed, so its licence cannot be written. Add it to devDependencies at exactly ${version}.`)
+    }
+    if (pkg.version !== version) throw new Error(`The bundled package ${name}@${version} is installed at ${pkg.version}. Set it to exactly ${version} in devDependencies.`)
     const licences = fileText(folder, /^(licen[sc]e|copying)/i)
-    if (licences.length === 0) throw new Error(`The bundled package ${name}@${pkg.version} has no licence file, so the notices cannot be written.`)
+    if (licences.length === 0) throw new Error(`The bundled package ${name}@${version} has no licence file, so the notices cannot be written.`)
     const licence = typeof pkg.license === 'string' ? pkg.license : 'see the licence text'
-    parts.push(`${'='.repeat(72)}\n${name}@${pkg.version}\nLicence: ${licence}\n${'='.repeat(72)}\n`)
+    parts.push(`${'='.repeat(72)}\n${name}@${version}\nLicence: ${licence}\n${'='.repeat(72)}\n`)
     for (const { file, text } of licences) parts.push(`${file}\n\n${text}\n`)
     for (const { file, text } of fileText(folder, /^notice/i)) parts.push(`${file}\n\n${text}\n`)
   }
@@ -70,12 +90,13 @@ export const build = async (outdir) => {
     outfile: join(outdir, 'vantacore-mcp.mjs'),
     metafile: true,
     write: false,
+    absWorkingDir: root, // metafile paths are relative to this
     logLevel: 'warning',
   })
   checkMetafile(result.metafile)
   const text = result.outputFiles[0].text
   checkBundleText(text)
-  const notices = makeNotices(result.metafile)
+  const notices = makeNotices(bundledPackages(result.metafile))
   mkdirSync(outdir, { recursive: true })
   writeFileSync(join(outdir, 'vantacore-mcp.mjs'), text)
   writeFileSync(join(outdir, 'THIRD_PARTY_LICENSES.txt'), notices)

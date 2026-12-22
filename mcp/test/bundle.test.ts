@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { type ChildProcess, spawn } from 'node:child_process'
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { after, before, test } from 'node:test'
-import { build, checkBundleText, checkMetafile } from '../scripts/build.mjs'
+import { build, checkBundleText, checkMetafile, makeNotices } from '../scripts/build.mjs'
 import { projectSlug } from '../src/sessions.ts'
 
 const ALLOWED = ['node:fs', 'node:os', 'node:path', 'node:process', 'node:url']
@@ -70,6 +71,46 @@ test('the notices file names every bundled package with its version, and holds i
   }
   assert.match(notices, /Apache License/)
   assert.match(notices, /MIT License|Permission is hereby granted/)
+})
+
+// Written out by hand on purpose: if a later SDK drops its region markers, this list must fail the build test.
+const DIRECT = [['@modelcontextprotocol/core', '2.6.0'], ['@modelcontextprotocol/server', '2.6.0'], ['@opentelemetry/api', '1.9.1'], ['zod', '4.6.7']]
+const CARRIED = [['ajv', '8.18.0'], ['ajv-formats', '3.0.1'], ['fast-deep-equal', '3.1.3'], ['json-schema-traverse', '1.0.0'], ['content-type', '1.0.5'], ['fast-uri', '3.1.9']]
+
+test('the notices name the packages the SDK carries inside, each with its own licence text', () => {
+  const notices = readFileSync(noticesPath, 'utf8')
+  for (const [name, version] of [...DIRECT, ...CARRIED]) {
+    assert.ok(notices.includes(`${name}@${version}\n`), `${name}@${version} is not in the notices`)
+    const folder = join(import.meta.dirname, '..', 'node_modules', name)
+    const pkg = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'))
+    assert.equal(pkg.version, version)
+    const file = readdirSync(folder).find((f) => /^licen[sc]e/i.test(f))!
+    assert.ok(notices.includes(readFileSync(join(folder, file), 'utf8').trim()), `the licence text of ${name} is not in the notices`)
+  }
+  assert.match(notices.split('\n')[0], /carried inside another/)
+})
+
+test('a package that is missing, at another version, or without a licence file fails the notices', () => {
+  const modules = join(temp, 'modules')
+  mkdirSync(join(modules, 'made-up'), { recursive: true })
+  writeFileSync(join(modules, 'made-up', 'package.json'), JSON.stringify({ name: 'made-up', version: '1.0.0', license: 'MIT' }))
+  assert.throws(() => makeNotices([{ name: 'made-up', version: '1.0.0' }], modules), /made-up@1\.0\.0.*no licence file/)
+  assert.throws(() => makeNotices([{ name: 'made-up', version: '2.0.0' }], modules), /made-up@2\.0\.0.*1\.0\.0/)
+  assert.throws(() => makeNotices([{ name: 'not-there', version: '1.0.0' }], modules), /not-there@1\.0\.0/)
+  writeFileSync(join(modules, 'made-up', 'LICENSE'), 'MIT made-up text')
+  assert.match(makeNotices([{ name: 'made-up', version: '1.0.0' }], modules), /made-up@1\.0\.0\n[\s\S]*MIT made-up text/)
+})
+
+test('the build works from another working folder', () => {
+  // A fresh process: esbuild keeps the folder it first started in.
+  const script = pathToFileURL(join(import.meta.dirname, '..', 'scripts', 'build.mjs')).href
+  const out = join(temp, 'built-elsewhere')
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', `import { build } from ${JSON.stringify(script)}; await build(${JSON.stringify(out)})`], {
+    cwd: join(import.meta.dirname, '..', '..'), // the repo root
+    encoding: 'utf8',
+  })
+  assert.equal(run.status, 0, run.stderr)
+  assert.deepEqual(readdirSync(out).sort(), ['THIRD_PARTY_LICENSES.txt', 'vantacore-mcp.mjs'])
 })
 
 test('the check refuses an outside import that is not allowed', () => {
