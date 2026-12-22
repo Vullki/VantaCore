@@ -18,7 +18,7 @@ git clone https://github.com/Vullki/VantaCore.git
 cd VantaCore/mcp
 npm ci
 npm run build
-claude mcp add vantacore -- node /full/path/to/VantaCore/dist/vantacore-mcp.mjs
+claude mcp add vantacore -- node /full/path/to/VantaCore/mcp/dist/vantacore-mcp.mjs
 ```
 
 `npm run build` writes two files into `mcp/dist/`: `vantacore-mcp.mjs` (the whole server in one file) and `THIRD_PARTY_LICENSES.txt`. The file runs with plain `node` and needs no `node_modules`.
@@ -32,7 +32,7 @@ claude mcp add vantacore -- node /full/path/to/VantaCore/dist/vantacore-mcp.mjs
 Check it yourself on the built file. Run it from the `mcp` folder, where the install steps above end. This line works in Bash, PowerShell and cmd, on Windows, macOS and Linux:
 
 ```
-node -e "const t=require('fs').readFileSync(process.argv[1],'utf8');console.log('imports:',[...new Set([...t.matchAll(/from\s*[\x22'](node:[a-z_/]+)[\x22']/g)].map(m=>m[1]))].join(' '));for(const w of ['fetch(','WebSocket','child_process'])console.log(w,t.includes(w)?'FOUND':'absent')" mcp/dist/vantacore-mcp.mjs
+node -e "const t=require('fs').readFileSync(process.argv[1],'utf8');console.log('imports:',[...new Set([...t.matchAll(/from\s*[\x22'](node:[a-z_/]+)[\x22']/g)].map(m=>m[1]))].join(' '));for(const w of ['fetch(','WebSocket','child_process'])console.log(w,t.includes(w)?'FOUND':'absent')" dist/vantacore-mcp.mjs
 ```
 
 It prints the outside imports and then `absent` for each of the three words. For now, the imports it lists are `node:process`, `node:fs`, `node:path` and `node:os`.

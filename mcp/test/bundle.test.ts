@@ -113,6 +113,27 @@ test('the build works from another working folder', () => {
   assert.deepEqual(readdirSync(out).sort(), ['THIRD_PARTY_LICENSES.txt', 'vantacore-mcp.mjs'])
 })
 
+const readme = readFileSync(join(import.meta.dirname, '..', 'README.md'), 'utf8').split('\n')
+
+test('the check line in the README works from the mcp folder, as written', () => {
+  const line = readme.find((l) => l.startsWith('node -e'))!
+  assert.ok(line, 'no node -e line in the README')
+  const folder = join(temp, 'readme-check')
+  mkdirSync(join(folder, 'dist'), { recursive: true })
+  copyFileSync(bundlePath, join(folder, 'dist', 'vantacore-mcp.mjs'))
+  const run = spawnSync(line, { shell: true, cwd: folder, encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+  assert.match(run.stdout, /^imports: (?=.*node:process)(?=.*node:fs)(?=.*node:path)(?=.*node:os)/m)
+  assert.equal(run.stdout.match(/ absent/g)?.length, 3)
+  assert.ok(!run.stdout.includes('FOUND'))
+})
+
+test('the claude mcp add line points at the built file in mcp/dist', () => {
+  const line = readme.find((l) => l.startsWith('claude mcp add'))!
+  assert.ok(line, 'no claude mcp add line in the README')
+  assert.ok(line.endsWith('/VantaCore/mcp/dist/vantacore-mcp.mjs'), line)
+})
+
 test('the check refuses an outside import that is not allowed', () => {
   const made = { outputs: { 'x.mjs': { imports: [{ path: 'node:http', kind: 'import-statement', external: true }] } }, inputs: {} }
   assert.throws(() => checkMetafile(made as never), /node:http/)
