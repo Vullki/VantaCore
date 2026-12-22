@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readlinkSync, symlinkSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { projectSlug } from '../src/sessions.ts'
-import { findSessions, handoffCapsule, type Context } from '../src/tools.ts'
+import { projectSlug, SessionError } from '../src/sessions.ts'
+import { findSessions, handoffCapsule, toAnswer, type Context } from '../src/tools.ts'
 import { assistant, session, toolCall, user } from './fixture.ts'
 
 const ID = '11111111-1111-4111-8111-111111111111'
@@ -152,4 +152,50 @@ test('find_sessions with none says so in one sentence naming the folder', () => 
   assert.ok(!out.includes('\n'))
   assert.ok(out.includes(emptyDir))
   assert.match(out, /ask the user for the session file/i)
+})
+
+test('a capsule write that fails says so, names the folder and leaves the link alone', async () => {
+  const dir = join(temp, 'work', 'linked')
+  const home = join(env.CLAUDE_CONFIG_DIR, 'projects', projectSlug(dir))
+  mkdirSync(home, { recursive: true })
+  writeFileSync(join(home, `${ID}.jsonl`), readFileSync(plainPath))
+  const now = new Date(2026, 11, 22, 11, 11)
+  const folderPath = join(dir, '.handoff')
+  mkdirSync(folderPath, { recursive: true })
+  const capsulePath = join(folderPath, '2026-12-22-1111-capsule.md')
+  const missing = join(temp, 'no-such-target')
+  symlinkSync(missing, capsulePath, 'junction') // existsSync follows it and says the name is free; the wx write then fails
+  await assert.rejects(handoffCapsule({ session: ID, last_user_message: 'handoff' }, { ...ctx, projectDir: dir, now }), (e: Error) =>
+    e instanceof SessionError && e.message.includes(folderPath) && !e.message.includes('-capsule.md') && /another folder|in the chat/.test(e.message))
+  assert.equal(readlinkSync(capsulePath), missing)
+})
+
+test('toAnswer: success is plain text', async () => {
+  assert.deepEqual(await toAnswer(() => 'fine'), { content: [{ type: 'text', text: 'fine' }] })
+})
+
+test('toAnswer: a SessionError keeps its text', async () => {
+  const out = await toAnswer(() => { throw new SessionError('Ask the user for the file.') })
+  assert.deepEqual(out, { isError: true, content: [{ type: 'text', text: 'Ask the user for the file.' }] })
+})
+
+test('toAnswer: a system error shows its message, with no stack', async () => {
+  const out = await toAnswer(() => readFileSync(join(temp, 'missing.txt'), 'utf8'))
+  assert.equal(out.isError, true)
+  assert.match(out.content[0].text, /^Something went wrong: ENOENT/)
+  assert.ok(!/\n\s+at /.test(out.content[0].text))
+})
+
+test('toAnswer: any other error shows only its name, never the text it holds', async () => {
+  const out = await toAnswer(() => JSON.parse('{"note": "marker-word-from-the-file" oops'))
+  assert.equal(out.isError, true)
+  assert.equal(out.content[0].text, 'Something went wrong: SyntaxError')
+  assert.ok(!out.content[0].text.includes('marker-word-from-the-file'))
+})
+
+test('toAnswer: a thrown value that is not an error shows nothing of it', async () => {
+  const out = await toAnswer(() => { throw 'marker-word-from-the-file' })
+  assert.equal(out.isError, true)
+  assert.ok(!out.content[0].text.includes('marker-word-from-the-file'))
+  assert.match(out.content[0].text, /^Something went wrong: /)
 })

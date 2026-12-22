@@ -3,22 +3,11 @@
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import * as z from 'zod'
-import { SessionError } from './sessions.ts'
-import { findSessions, handoffCapsule, type Context } from './tools.ts'
+import { findSessions, handoffCapsule, toAnswer, type Context } from './tools.ts'
 
 const VERSION = '1.0.0' // a test keeps this equal to package.json
 
 const context = (): Context => ({ env: process.env, projectDir: process.env.CLAUDE_PROJECT_DIR || process.cwd(), now: new Date() })
-
-// A SessionError is written to be read by the agent; anything else gets its message only, never a stack or file contents.
-const run = async (work: () => string | Promise<string>) => {
-  try {
-    return { content: [{ type: 'text' as const, text: await work() }] }
-  } catch (error) {
-    const text = error instanceof SessionError ? error.message : `The handoff failed: ${error instanceof Error ? error.message : 'unknown error'}`
-    return { isError: true, content: [{ type: 'text' as const, text }] }
-  }
-}
 
 const make = (): McpServer => {
   const server = new McpServer({ name: 'vantacore', version: VERSION })
@@ -31,12 +20,12 @@ const make = (): McpServer => {
       output_dir: z.string().optional().describe("A folder for the files, if the user named one. Default: .handoff in the user's project."),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  }, (args) => run(() => handoffCapsule(args, context())))
+  }, (args) => toAnswer(() => handoffCapsule(args, context())))
   server.registerTool('find_sessions', {
     description: "Lists this project's newest Claude Code sessions with the last user message of each, to pick one when the session id is unknown.",
     inputSchema: z.object({}),
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, () => run(() => findSessions(context())))
+  }, () => toAnswer(() => findSessions(context())))
   return server
 }
 

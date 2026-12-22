@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { type ChildProcess, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -17,9 +17,10 @@ mkdirSync(join(temp, 'claude', 'projects', projectSlug(projectDir)), { recursive
 
 const main = join(import.meta.dirname, '..', 'src', 'main.ts')
 
-const start = () => {
+const start = (o: { cwd?: string; projectDir?: string } = {}) => {
   const child = spawn(process.execPath, ['--experimental-strip-types', main], {
-    env: { ...process.env, CLAUDE_CONFIG_DIR: join(temp, 'claude'), CLAUDE_PROJECT_DIR: projectDir },
+    env: { ...process.env, CLAUDE_CONFIG_DIR: join(temp, 'claude'), CLAUDE_PROJECT_DIR: o.projectDir ?? projectDir },
+    cwd: o.cwd,
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   children.push(child)
@@ -116,4 +117,19 @@ test('the process exits when stdin closes', async () => {
   s.child.stdin.end()
   const code = await Promise.race([s.closed, new Promise<string>((r) => setTimeout(() => r('still running'), 10000))])
   assert.equal(code, 0)
+})
+
+test('an empty CLAUDE_PROJECT_DIR counts as not set: the working folder is used', async () => {
+  const cwd = join(realpathSync(temp), 'cwd-project')
+  const folder = join(temp, 'claude', 'projects', projectSlug(cwd))
+  mkdirSync(cwd, { recursive: true })
+  mkdirSync(folder, { recursive: true })
+  const id = '88888888-8888-4888-8888-888888888888'
+  writeFileSync(join(folder, `${id}.jsonl`), JSON.stringify({ type: 'user', uuid: 'u1', sessionId: 's', isSidechain: false, message: { role: 'user', content: 'Fix the tide importer' } }) + '\n')
+  const s = start({ cwd, projectDir: '' })
+  await s.init()
+  const { result } = await s.call('tools/call', { name: 'find_sessions', arguments: {} })
+  assert.match(result.content[0].text, new RegExp(`^${id} \\| .* \\| Fix the tide importer$`))
+  s.child.stdin.end()
+  await s.closed
 })

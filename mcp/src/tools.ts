@@ -1,6 +1,7 @@
 // The two tools as plain functions that return text. main.ts only registers them.
 
 import { statSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { makeCapsule, keyParts } from './capsule.ts'
 import { prepareOutput } from './output.ts'
 import { listSessions, projectsRoot, readLines, resolveSession, SessionError } from './sessions.ts'
@@ -44,7 +45,7 @@ export const handoffCapsule = async (
   try {
     writeFileSync(out.capsulePath, result.compressed, { flag: 'wx' }) // never overwrites
   } catch {
-    throw new SessionError(`The capsule could not be written to ${out.capsulePath}. Ask the user for another folder, or put the handoff in the chat.`)
+    throw new SessionError(`The capsule could not be written to the folder ${dirname(out.capsulePath)}. Ask the user for another folder, or put the handoff in the chat.`)
   }
 
   const request = keep ? 'kept, it asked for more than the handoff' : found ? 'left out' : 'not found in the file, nothing left out'
@@ -58,4 +59,23 @@ export const handoffCapsule = async (
     '',
     keyParts(result.compressed),
   ].join('\n')
+}
+
+export type Answer = {
+  isError?: true
+  content: { type: 'text'; text: string }[]
+}
+
+const say = (text: string, isError?: true): Answer => ({ ...(isError && { isError }), content: [{ type: 'text', text }] })
+
+// A SessionError is written for the agent. A Node system error (it has a string code) is safe to show.
+// Anything else shows its name only: a JSON.parse message, for one, quotes the text it failed on.
+export const toAnswer = async (work: () => string | Promise<string>): Promise<Answer> => {
+  try {
+    return say(await work())
+  } catch (error) {
+    if (error instanceof SessionError) return say(error.message, true)
+    if (error instanceof Error) return say(`Something went wrong: ${typeof (error as { code?: unknown }).code === 'string' ? error.message : error.name}`, true)
+    return say('Something went wrong: unknown error', true)
+  }
 }
