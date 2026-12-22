@@ -59,6 +59,12 @@ It is not a generic summarizer or text shortener. The goal is continuity: help t
 
 ---
 
+## MCP Server
+
+`mcp/` holds a small local MCP server that runs the engine on a Claude Code session file and returns the key parts of the capsule. It has no network code, and it is free and MIT. See [mcp/README.md](mcp/README.md).
+
+---
+
 ## Free Web Demo
 
 - 100% client-side browser processing
@@ -84,7 +90,6 @@ Core principle:
 The free web demo stays useful, private, and client-side. Future Pro tracks are planned for power users and developers:
 
 - CLI workflows
-- MCP server tools
 - batch/folder compression
 - compression profiles
 - advanced export formats
