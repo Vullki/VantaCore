@@ -6,7 +6,7 @@
 > *One stray bracket in a command could hide the last reply. Now it's read as text.*
 
 ### Status
-- Built on `fix/vantacore-4.9.2` from 4.9.1. Not merged, not deployed.
+- Built on `fix/vantacore-4.9.2` from 4.9.1, PR #12, merged into `main` on 2026-12-22. A merge to `main` deploys to vantacore.net.
 
 ### Fixed
 - **WHERE IT STOPPED shows the real last exchange.** An unclosed `{` or `[` in a command, a search pattern or a shortened tool result was counted as JSON structure, so the rest of that reply was removed as tool data and the section showed an older message. Brackets in a one-line command, and inside a quoted JSON string, are now plain text, also when the string runs over several lines. Claude Code sessions gain the most; other exports with tool calls gain too (see Known limits).
