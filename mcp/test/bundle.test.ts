@@ -113,7 +113,7 @@ test('the build works from another working folder', () => {
   assert.deepEqual(readdirSync(out).sort(), ['THIRD_PARTY_LICENSES.txt', 'vantacore-mcp.mjs'])
 })
 
-const readme = readFileSync(join(import.meta.dirname, '..', 'README.md'), 'utf8').split('\n')
+const readme = readFileSync(join(import.meta.dirname, '..', 'README.md'), 'utf8').split(/\r?\n/) // a Windows clone checks files out with CRLF
 
 test('the check line in the README works from the mcp folder, as written', () => {
   const line = readme.find((l) => l.startsWith('node -e'))!
