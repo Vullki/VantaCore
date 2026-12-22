@@ -28,7 +28,8 @@ export const projectsRoot = (env: NodeJS.ProcessEnv): string => join(env.CLAUDE_
 
 export const projectSlug = (dir: string): string => dir.replace(/[^A-Za-z0-9]/g, '-')
 
-const readLines = (path: string): string[] => readFileSync(path, 'utf8').split('\n').filter((line) => line.trim() !== '')
+/** The non-empty lines of a session file. */
+export const readLines = (path: string): string[] => readFileSync(path, 'utf8').split('\n').filter((line) => line.trim() !== '')
 
 // Real paths on both sides, so links can't lead out. relative() ignores letter case on Windows,
 // and a sibling like `projects-other` gives a `..` path, so it is not inside `projects`.
@@ -48,15 +49,16 @@ const describe = (path: string, lastUserMessage: string): SessionInfo => {
   return { id: basename(path, '.jsonl'), path, modified: stat.mtime, bytes: stat.size, lastUserMessage }
 }
 
-/** The sessions in `projectDir` (a folder under `root`), newest first. Files with no typed message are left out and don't count toward `limit`. */
+/** The sessions of the user's project folder `projectDir`, kept in `<root>/<projectSlug(projectDir)>`, newest first. Files with no typed message are left out and don't count toward `limit`. */
 export const listSessions = (root: string, projectDir: string, limit = DEFAULT_LIMIT): SessionInfo[] => {
+  const folder = join(root, projectSlug(projectDir))
   let names: string[]
   try {
-    names = readdirSync(projectDir, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl')).map((entry) => entry.name)
+    names = readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl')).map((entry) => entry.name)
   } catch {
     return [] // no folder yet
   }
-  const files = names.map((name) => join(projectDir, name))
+  const files = names.map((name) => join(folder, name))
     .filter((path) => isInside(root, path))
     .map((path) => ({ path, mtime: statSync(path).mtimeMs }))
     .sort((a, b) => b.mtime - a.mtime)
