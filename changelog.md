@@ -2,6 +2,24 @@
 
 ---
 
+## [MCP server 1.0.0] -- 2026-12-22 -- THE CAPSULE, ON A SESSION FILE
+> *A small local MCP server runs the VantaCore engine on a Claude Code session file. The website and the engine do not change.*
+
+### Status
+- Built on `feat/mcp-server` from 4.9.2, PR #13, merged into `main` on 2026-12-22. The website and the engine do not change, so VantaCore stays at 4.9.2.
+
+### Added
+- **`mcp/`, the MCP server.** Two tools over stdio: `handoff_capsule` shrinks a Claude Code session file into a capsule and returns its key parts, and `find_sessions` lists a project's newest sessions. It imports the engine files unchanged.
+- **One-file build.** `npm run build` in `mcp/` writes `dist/vantacore-mcp.mjs`, which runs with plain `node`, and `THIRD_PARTY_LICENSES.txt`. The build fails on network code (`fetch(`, `WebSocket`, `child_process`) and on any import outside `node:fs`, `node:os`, `node:path`, `node:process` and `node:url`.
+- **Docs.** `mcp/README.md` and `mcp/CHANGELOG.md`, and a short section in this README.
+
+### Known limits
+- Claude Code sessions only. A very short session gets no capsule; the agent writes the handoff from the conversation.
+- Without a session id, the server uses the session written in the last 10 minutes that has the handoff request. When two match, or none does, it stops and tells the agent to ask you which one.
+- The npm package and the Claude Code plugin are not published yet. The server installs from source.
+
+---
+
 ## [4.9.2] -- 2026-12-22 -- THE REAL STOP POINT
 > *One stray bracket in a command could hide the last reply. Now it's read as text.*
 

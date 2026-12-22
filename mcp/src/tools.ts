@@ -1,0 +1,81 @@
+// The two tools as plain functions that return text. main.ts only registers them.
+
+import { statSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { makeCapsule, keyParts } from './capsule.ts'
+import { OTHER_FOLDER, prepareOutput } from './output.ts'
+import { listSessions, projectsRoot, readLines, resolveSession, SessionError, sessionLines } from './sessions.ts'
+import { leaveOutRequest } from './turns.ts'
+
+export interface Context {
+  env: NodeJS.ProcessEnv
+  projectDir: string // CLAUDE_PROJECT_DIR, else the working folder
+  now: Date
+}
+
+const MB = 1024 * 1024
+const TOO_SHORT = "Write the handoff from what you know of the conversation, and tell the user it was written without a capsule. Don't run this tool for this session again."
+
+/** This project's newest sessions, newest first, one line each. */
+export const findSessions = (ctx: Context): string => {
+  const sessions = listSessions(projectsRoot(ctx.env), ctx.projectDir)
+  return sessions.length === 0 ? `No Claude Code sessions were found for ${ctx.projectDir}. Ask the user for the session file.` : sessionLines(sessions)
+}
+
+export const handoffCapsule = async (
+  args: { session?: string; handoff_request: string; only_handoff?: boolean; output_dir?: string },
+  ctx: Context,
+): Promise<string> => {
+  const info = resolveSession({ ref: args.session, message: args.handoff_request, root: projectsRoot(ctx.env), projectDir: ctx.projectDir, now: ctx.now })
+  const all = readLines(info.path)
+  const keep = args.only_handoff === false
+  const { lines, found } = keep ? { lines: all, found: false } : leaveOutRequest(all, args.handoff_request)
+
+  const started = performance.now()
+  const result = await makeCapsule(lines.join('\n'))
+  const ms = Math.round(performance.now() - started)
+  const size = (statSync(info.path).size / MB).toFixed(1)
+
+  // Only now is anything made on disk, so a call that fails leaves nothing behind.
+  const out = prepareOutput({ dir: args.output_dir, projectDir: ctx.projectDir, now: ctx.now })
+  const git = `kept out of git: ${out.ignored ? 'yes' : 'not by HANDOFF, check this folder'}`
+  if (!result) {
+    return ['capsule: none, this session is too short to shrink', `write the handoff to: ${out.handoffPath}`, `session: ${info.id} (${size} MB)`, git, '', TOO_SHORT].join('\n')
+  }
+  try {
+    writeFileSync(out.capsulePath, result.compressed.toWellFormed(), { flag: 'wx', mode: 0o600 }) // never overwrites; only the user can read it
+  } catch {
+    throw new SessionError(`The capsule could not be written to the folder ${dirname(out.capsulePath)}. ${OTHER_FOLDER}`)
+  }
+
+  const request = keep ? 'kept, it asked for more than the handoff' : found ? 'left out' : 'not found in the file, nothing left out; WHERE IT STOPPED may show the request itself'
+  return [
+    `capsule: ${out.capsulePath}`,
+    `write the handoff to: ${out.handoffPath}`,
+    `session: ${info.id} (${size} MB, shrunk to ${result.compressed.length} characters in ${ms} ms)`,
+    `handoff request: ${request}`,
+    git,
+    '',
+    keyParts(result.compressed),
+  ].join('\n')
+}
+
+export type Answer = {
+  isError?: true
+  content: { type: 'text'; text: string }[]
+}
+
+// Shortened text can end in half an emoji, and the Claude API refuses that, so every answer is made well-formed here.
+const say = (text: string, isError?: true): Answer => ({ ...(isError && { isError }), content: [{ type: 'text', text: text.toWellFormed() }] })
+
+// A SessionError is written for the agent. A Node system error (it has a string code) is safe to show.
+// Anything else shows its name only: a JSON.parse message, for one, quotes the text it failed on.
+export const toAnswer = async (work: () => string | Promise<string>): Promise<Answer> => {
+  try {
+    return say(await work())
+  } catch (error) {
+    if (error instanceof SessionError) return say(error.message, true)
+    if (error instanceof Error) return say(`Something went wrong: ${typeof (error as { code?: unknown }).code === 'string' ? error.message : error.name}`, true)
+    return say('Something went wrong: unknown error', true)
+  }
+}
