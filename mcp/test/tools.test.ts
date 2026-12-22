@@ -5,12 +5,13 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { projectSlug, SessionError } from '../src/sessions.ts'
 import { findSessions, handoffCapsule, toAnswer, type Context } from '../src/tools.ts'
-import { assistant, session, toolCall, user } from './fixture.ts'
+import { assistant, queued, session, toolCall, user } from './fixture.ts'
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const ID_MIXED = '22222222-2222-4222-8222-222222222222'
 const ID_SECRET = '33333333-3333-4333-8333-333333333333'
 const ID_SHORT = '44444444-4444-4444-8444-444444444444'
+const ID_QUEUED = '55555555-5555-4555-8555-555555555555'
 const KEY = 'sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
 
 const temp = mkdtempSync(join(tmpdir(), 'vantacore-mcp-tools-'))
@@ -57,14 +58,14 @@ put(ID_SHORT, session(user('hi'), assistant('hello')))
 const files = (dir: string): string[] => readdirSync(dir).sort()
 
 test('the stop point is the real work, not the request', async () => {
-  const out = await handoffCapsule({ session: ID, last_user_message: 'handoff' }, ctx)
+  const out = await handoffCapsule({ session: ID, handoff_request: 'handoff' }, ctx)
   assert.match(out, /^capsule: .+-capsule\.md\nwrite the handoff to: .+-handoff\.md\n/)
   assert.match(out, /handoff request: left out\n/)
   assert.match(out, /last user message:\nFix the tide importer/)
 })
 
 test('the answer has the exact shape, with one-decimal MB and whole numbers', async () => {
-  const out = await handoffCapsule({ session: ID, last_user_message: 'handoff' }, { ...ctx, now: new Date(2026, 11, 22, 10, 7) })
+  const out = await handoffCapsule({ session: ID, handoff_request: 'handoff' }, { ...ctx, now: new Date(2026, 11, 22, 10, 7) })
   const lines = out.split('\n')
   assert.equal(lines[0], `capsule: ${join(handoffDir, '2026-12-22-1007-capsule.md')}`)
   assert.equal(lines[1], `write the handoff to: ${join(handoffDir, '2026-12-22-1007-handoff.md')}`)
@@ -75,19 +76,42 @@ test('the answer has the exact shape, with one-decimal MB and whole numbers', as
   assert.match(lines[6], /^## WHERE IT STOPPED/)
 })
 
+test('work done after a request typed while the agent was working stays; the request and the handoff call go', async () => {
+  put(ID_QUEUED, session(
+    user('Plan the station picker first.'),
+    assistant('The station picker is planned in docs/picker.md. ' + many(1, 14)),
+    user('Fix the tide importer so it reads the harmonic constants from CSV.'),
+    assistant('Starting with src/importer.ts. ' + many(15, 19)),
+    queued('handoff when you are done'),
+    ...toolCall('Bash', { command: 'git commit -am "importer reads CSV"' }, '[main abc1234] importer reads CSV'),
+    ...toolCall('Bash', { command: 'git push' }, '1111111..abc1234  main -> main'),
+    assistant('CLOSING-SUMMARY: the importer now reads CSV and commit abc1234 is pushed. Still open: the daylight saving offset in src/chart.ts. ' + many(20, 26)),
+    toolCall('mcp__vantacore__handoff_capsule', {}, '')[0],
+  ))
+  const out = await handoffCapsule({ session: ID_QUEUED, handoff_request: 'handoff when you are done' }, ctx)
+  const capsule = readFileSync(/^capsule: (.+)$/m.exec(out)![1], 'utf8')
+  assert.match(out, /handoff request: left out\n/)
+  assert.match(out, /last user message:\nFix the tide importer/)
+  for (const text of [out, capsule]) {
+    for (const kept of ['CLOSING-SUMMARY', 'abc1234', 'daylight saving']) assert.ok(text.includes(kept), kept)
+    for (const gone of ['handoff when you are done', 'handoff_capsule']) assert.ok(!text.includes(gone), gone)
+  }
+  assert.ok(capsule.includes('git push'))
+})
+
 test('a request that asks for more is kept', async () => {
-  const out = await handoffCapsule({ session: ID_MIXED, last_user_message: 'rename the feed, then handoff', only_handoff: false }, ctx)
+  const out = await handoffCapsule({ session: ID_MIXED, handoff_request: 'rename the feed, then handoff', only_handoff: false }, ctx)
   assert.match(out, /handoff request: kept, it asked for more than the handoff\n/)
   assert.match(out, /rename the feed/)
 })
 
 test('a request that is not in the file leaves nothing out and says so', async () => {
-  const out = await handoffCapsule({ session: ID_MIXED, last_user_message: 'something nobody typed' }, ctx)
-  assert.match(out, /handoff request: not found in the file, nothing left out\n/)
+  const out = await handoffCapsule({ session: ID_MIXED, handoff_request: 'something nobody typed' }, ctx)
+  assert.match(out, /\nhandoff request: not found in the file, nothing left out; WHERE IT STOPPED may show the request itself\n/)
 })
 
 test('no secret gets through', async () => {
-  const out = await handoffCapsule({ session: ID_SECRET, last_user_message: 'x', only_handoff: false }, ctx)
+  const out = await handoffCapsule({ session: ID_SECRET, handoff_request: 'x', only_handoff: false }, ctx)
   const capsule = /^capsule: (.+)$/m.exec(out)![1]
   assert.ok(!out.includes(KEY))
   assert.ok(!readFileSync(capsule, 'utf8').includes(KEY))
@@ -99,7 +123,7 @@ test('nothing else is touched', async () => {
   const before = { bytes: readFileSync(plainPath), mtime: statSync(plainPath).mtimeMs }
   utimesSync(plainPath, new Date(2026, 0, 1), new Date(2026, 0, 1))
   const mtime = statSync(plainPath).mtimeMs
-  const out = await handoffCapsule({ session: ID, last_user_message: 'handoff' }, ctx)
+  const out = await handoffCapsule({ session: ID, handoff_request: 'handoff' }, ctx)
   assert.deepEqual(files(handoffDir), ['.gitignore', '2026-12-22-0905-capsule.md'])
   assert.ok(readFileSync(plainPath).equals(before.bytes))
   assert.equal(statSync(plainPath).mtimeMs, mtime)
@@ -112,17 +136,17 @@ test('a failed call leaves no folder and no file behind', async () => {
   mkdirSync(home, { recursive: true })
   writeFileSync(join(home, ID_SHORT + '.jsonl'), session(user('hi'), assistant('hello')).join('\n') + '\n')
   const failing = { ...ctx, projectDir: other }
-  await assert.rejects(handoffCapsule({ session: ID_SHORT, last_user_message: 'hi' }, failing), /too short/i)
-  await assert.rejects(handoffCapsule({ session: ID_SHORT, last_user_message: 'hi', output_dir: join(temp, 'chosen') }, failing), /too short/i)
+  await assert.rejects(handoffCapsule({ session: ID_SHORT, handoff_request: 'hi' }, failing), /too short/i)
+  await assert.rejects(handoffCapsule({ session: ID_SHORT, handoff_request: 'hi', output_dir: join(temp, 'chosen') }, failing), /too short/i)
   assert.ok(!existsSync(other), 'no project folder or .handoff was made')
   assert.ok(!existsSync(join(temp, 'chosen')))
 })
 
 test('a second handoff in the same minute overwrites nothing', async () => {
-  const first = await handoffCapsule({ session: ID, last_user_message: 'handoff' }, ctx)
+  const first = await handoffCapsule({ session: ID, handoff_request: 'handoff' }, ctx)
   const path = /^capsule: (.+)$/m.exec(first)![1]
   const bytes = readFileSync(path)
-  const second = await handoffCapsule({ session: ID, last_user_message: 'handoff' }, ctx)
+  const second = await handoffCapsule({ session: ID, handoff_request: 'handoff' }, ctx)
   const next = /^capsule: (.+)$/m.exec(second)![1]
   assert.notEqual(next, path)
   assert.ok(readFileSync(path).equals(bytes))
@@ -130,7 +154,7 @@ test('a second handoff in the same minute overwrites nothing', async () => {
 
 test("the user's own folder is not kept out of git by HANDOFF", async () => {
   const dir = join(temp, 'notes')
-  const out = await handoffCapsule({ session: ID, last_user_message: 'handoff', output_dir: dir }, ctx)
+  const out = await handoffCapsule({ session: ID, handoff_request: 'handoff', output_dir: dir }, ctx)
   assert.match(out, /kept out of git: not by HANDOFF, check this folder\n/)
   assert.ok(out.startsWith(`capsule: ${join(dir, '2026-12-22-0905-capsule.md')}`))
 })
@@ -145,6 +169,30 @@ test('find_sessions: one line per session, newest first, message folded', () => 
   assert.match(secret, /^[^|]+\| 2026-12-22 08:30 \| Use .* to call the harbour feed\. Then fix the importer\.$/)
   assert.ok(lines.find((line) => line.startsWith(ID))!.includes('| 2026-12-21 07:04 |'))
   assert.ok(lines.findIndex((l) => l.startsWith(ID_SECRET)) < lines.findIndex((l) => l.startsWith(ID)))
+})
+
+test('without an id, two live matches: the error shows the same lines as find_sessions', async () => {
+  const dir = join(temp, 'work', 'two-live')
+  const home = join(env.CLAUDE_CONFIG_DIR, 'projects', projectSlug(dir))
+  mkdirSync(home, { recursive: true })
+  for (const id of [ID, ID_MIXED]) writeFileSync(join(home, `${id}.jsonl`), session(user('fix\nthe chart'), assistant('ok'), user('hand it off,\nplease'), assistant('On it.')).join('\n') + '\n')
+  const live = { env, projectDir: dir, now: new Date() }
+  await assert.rejects(handoffCapsule({ handoff_request: 'hand it off, please' }, live), (e: Error) => {
+    assert.ok(e instanceof SessionError)
+    assert.deepEqual(e.message.split('\n').slice(1, -1), findSessions(live).split('\n'))
+    assert.ok(e.message.includes('| hand it off, please\n'))
+    return true
+  })
+})
+
+test('without an id, the one live session with this request is used', async () => {
+  const dir = join(temp, 'work', 'one-live')
+  const home = join(env.CLAUDE_CONFIG_DIR, 'projects', projectSlug(dir))
+  mkdirSync(home, { recursive: true })
+  writeFileSync(join(home, `${ID}.jsonl`), session(...work(), user('handoff'), assistant('On it.')).join('\n') + '\n')
+  const out = await handoffCapsule({ handoff_request: 'handoff' }, { env, projectDir: dir, now: new Date() })
+  assert.ok(out.includes(`\nsession: ${ID} (`))
+  assert.match(out, /\nhandoff request: left out\n/)
 })
 
 test('find_sessions with none says so in one sentence naming the folder', () => {
@@ -165,8 +213,8 @@ test('a capsule write that fails says so, names the folder and leaves the link a
   const capsulePath = join(folderPath, '2026-12-22-1111-capsule.md')
   const missing = join(temp, 'no-such-target')
   symlinkSync(missing, capsulePath, 'junction') // existsSync follows it and says the name is free; the wx write then fails
-  await assert.rejects(handoffCapsule({ session: ID, last_user_message: 'handoff' }, { ...ctx, projectDir: dir, now }), (e: Error) =>
-    e instanceof SessionError && e.message.includes(folderPath) && !e.message.includes('-capsule.md') && /another folder|in the chat/.test(e.message))
+  await assert.rejects(handoffCapsule({ session: ID, handoff_request: 'handoff' }, { ...ctx, projectDir: dir, now }), (e: Error) =>
+    e instanceof SessionError && e.message.includes(folderPath) && !e.message.includes('-capsule.md') && /another folder.*the same handoff_request.*in the chat/.test(e.message))
   assert.equal(readlinkSync(capsulePath), missing)
 })
 

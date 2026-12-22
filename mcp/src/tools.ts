@@ -3,8 +3,8 @@
 import { statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { makeCapsule, keyParts } from './capsule.ts'
-import { prepareOutput } from './output.ts'
-import { listSessions, projectsRoot, readLines, resolveSession, SessionError } from './sessions.ts'
+import { OTHER_FOLDER, prepareOutput } from './output.ts'
+import { listSessions, projectsRoot, readLines, resolveSession, SessionError, sessionLines } from './sessions.ts'
 import { leaveOutRequest } from './turns.ts'
 
 export interface Context {
@@ -13,28 +13,22 @@ export interface Context {
   now: Date
 }
 
-const pad = (n: number): string => String(n).padStart(2, '0')
 const MB = 1024 * 1024
 
-/** One line per session, newest first: `<id> | <local date and time> | <last user message>`. */
+/** This project's newest sessions, newest first, one line each. */
 export const findSessions = (ctx: Context): string => {
   const sessions = listSessions(projectsRoot(ctx.env), ctx.projectDir)
-  if (sessions.length === 0) return `No Claude Code sessions were found for ${ctx.projectDir}. Ask the user for the session file.`
-  return sessions.map((s) => {
-    const d = s.modified
-    const when = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-    return `${s.id} | ${when} | ${s.lastUserMessage.replace(/\s+/g, ' ').trim()}` // one line each
-  }).join('\n')
+  return sessions.length === 0 ? `No Claude Code sessions were found for ${ctx.projectDir}. Ask the user for the session file.` : sessionLines(sessions)
 }
 
 export const handoffCapsule = async (
-  args: { session?: string; last_user_message: string; only_handoff?: boolean; output_dir?: string },
+  args: { session?: string; handoff_request: string; only_handoff?: boolean; output_dir?: string },
   ctx: Context,
 ): Promise<string> => {
-  const info = resolveSession({ ref: args.session, message: args.last_user_message, root: projectsRoot(ctx.env), projectDir: ctx.projectDir })
+  const info = resolveSession({ ref: args.session, message: args.handoff_request, root: projectsRoot(ctx.env), projectDir: ctx.projectDir, now: ctx.now })
   const all = readLines(info.path)
   const keep = args.only_handoff === false
-  const { lines, found } = keep ? { lines: all, found: false } : leaveOutRequest(all, args.last_user_message)
+  const { lines, found } = keep ? { lines: all, found: false } : leaveOutRequest(all, args.handoff_request)
 
   const started = performance.now()
   const result = await makeCapsule(lines.join('\n'))
@@ -45,10 +39,10 @@ export const handoffCapsule = async (
   try {
     writeFileSync(out.capsulePath, result.compressed, { flag: 'wx' }) // never overwrites
   } catch {
-    throw new SessionError(`The capsule could not be written to the folder ${dirname(out.capsulePath)}. Ask the user for another folder, or put the handoff in the chat.`)
+    throw new SessionError(`The capsule could not be written to the folder ${dirname(out.capsulePath)}. ${OTHER_FOLDER}`)
   }
 
-  const request = keep ? 'kept, it asked for more than the handoff' : found ? 'left out' : 'not found in the file, nothing left out'
+  const request = keep ? 'kept, it asked for more than the handoff' : found ? 'left out' : 'not found in the file, nothing left out; WHERE IT STOPPED may show the request itself'
   const size = (statSync(info.path).size / MB).toFixed(1)
   return [
     `capsule: ${out.capsulePath}`,

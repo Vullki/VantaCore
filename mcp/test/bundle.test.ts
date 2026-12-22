@@ -197,7 +197,7 @@ test('the bundle alone answers the stdio exchange, with no node_modules', async 
   assert.deepEqual((listed.result.tools as { name: string }[]).map((t) => t.name).sort(), ['find_sessions', 'handoff_capsule'])
   const found = await s.call('tools/call', { name: 'find_sessions', arguments: {} })
   assert.match(found.result.content[0].text, new RegExp(`^${id} \\| .* \\| Fix the tide importer$`))
-  const missing = await s.call('tools/call', { name: 'handoff_capsule', arguments: { session: '99999999-9999-4999-8999-999999999999', last_user_message: 'handoff' } })
+  const missing = await s.call('tools/call', { name: 'handoff_capsule', arguments: { session: '99999999-9999-4999-8999-999999999999', handoff_request: 'handoff' } })
   assert.equal(missing.result.isError, true)
   assert.match(missing.result.content[0].text, /No session with id 99999999-9999-4999-8999-999999999999 was found/)
   s.child.stdin.end()

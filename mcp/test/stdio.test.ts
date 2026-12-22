@@ -68,7 +68,9 @@ test('two tools are listed, with their exact descriptions and hints', async () =
   const find = tools.find((t) => t.name === 'find_sessions')!
   assert.equal(handoff.description, 'Shrinks a Claude Code session file into a VantaCore capsule on this machine, saves it, and returns the parts needed to write a handoff. Use it instead of reading the session file.')
   assert.equal(find.description, "Lists this project's newest Claude Code sessions with the last user message of each, to pick one when the session id is unknown.")
-  assert.equal(handoff.inputSchema.properties.last_user_message.description, "The user's newest message, word for word. The first 300 characters are enough.")
+  assert.deepEqual(Object.keys(handoff.inputSchema.properties).sort(), ['handoff_request', 'only_handoff', 'output_dir', 'session'])
+  assert.deepEqual(handoff.inputSchema.required, ['handoff_request'])
+  assert.equal(handoff.inputSchema.properties.handoff_request.description, "The user message that asked for the handoff, or said yes to it, word for word. The first 300 characters are enough. When you call again, pass the same one, not the user's answer.")
   assert.equal(handoff.inputSchema.properties.only_handoff.description, 'false when that message also asked for other work. Default true.')
   assert.equal(find.annotations.readOnlyHint, true)
   assert.equal(handoff.annotations.readOnlyHint, false)
@@ -92,7 +94,7 @@ test('the server version is the package version', async () => {
 test('an unknown session id is an error result with the SessionError text', async () => {
   const s = start()
   await s.init()
-  const { result } = await s.call('tools/call', { name: 'handoff_capsule', arguments: { session: '99999999-9999-4999-8999-999999999999', last_user_message: 'handoff' } })
+  const { result } = await s.call('tools/call', { name: 'handoff_capsule', arguments: { session: '99999999-9999-4999-8999-999999999999', handoff_request: 'handoff' } })
   assert.equal(result.isError, true)
   assert.match(result.content[0].text, /No session with id 99999999-9999-4999-8999-999999999999 was found/)
   assert.ok(!/\n\s+at /.test(result.content[0].text))

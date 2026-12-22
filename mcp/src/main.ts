@@ -15,7 +15,7 @@ const make = (): McpServer => {
     description: 'Shrinks a Claude Code session file into a VantaCore capsule on this machine, saves it, and returns the parts needed to write a handoff. Use it instead of reading the session file.',
     inputSchema: z.object({
       session: z.string().optional().describe('Session id, or the full path of a .jsonl file. Leave out to use the current session.'),
-      last_user_message: z.string().describe("The user's newest message, word for word. The first 300 characters are enough."),
+      handoff_request: z.string().describe("The user message that asked for the handoff, or said yes to it, word for word. The first 300 characters are enough. When you call again, pass the same one, not the user's answer."),
       only_handoff: z.boolean().optional().describe('false when that message also asked for other work. Default true.'),
       output_dir: z.string().optional().describe("A folder for the files, if the user named one. Default: .handoff in the user's project."),
     }),

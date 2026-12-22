@@ -82,7 +82,7 @@ test('a leading ~ means the home folder, never a folder named ~', () => {
 test('a folder that cannot be made is a SessionError that names it', () => {
   writeFileSync(join(projectDir, '.handoff'), 'a file in the way')
   assert.throws(() => prepareOutput({ projectDir, now }), (e: Error) =>
-    e instanceof SessionError && e.message.includes('.handoff') && /another folder/i.test(e.message) && /chat/i.test(e.message))
+    e instanceof SessionError && e.message.includes('.handoff') && /another folder.*the same handoff_request.*in the chat/.test(e.message))
 })
 
 test('a blank dir means the default folder, with the ignore rule', () => {

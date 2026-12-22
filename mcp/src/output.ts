@@ -12,6 +12,7 @@ export interface OutputOptions {
   home?: string // only for tests: the folder a leading ~ stands for
 }
 
+export const OTHER_FOLDER = 'Ask the user for another folder and call handoff_capsule again with it and the same handoff_request, or put the handoff in the chat.'
 const DEFAULT_DIR = '.handoff'
 const pad = (n: number): string => String(n).padStart(2, '0')
 
@@ -41,7 +42,7 @@ export const prepareOutput = (o: OutputOptions): { capsulePath: string; handoffP
   try {
     mkdirSync(folder, { recursive: true })
   } catch {
-    throw new SessionError(`The folder ${folder} could not be created. Ask the user for another folder, or put the handoff in the chat.`)
+    throw new SessionError(`The folder ${folder} could not be created. ${OTHER_FOLDER}`)
   }
 
   let ignored = false
@@ -51,7 +52,7 @@ export const prepareOutput = (o: OutputOptions): { capsulePath: string; handoffP
       try {
         writeFileSync(rule, '*\n')
       } catch {
-        throw new SessionError(`The folder ${folder} could not be written to. Ask the user for another folder, or put the handoff in the chat.`)
+        throw new SessionError(`The folder ${folder} could not be written to. ${OTHER_FOLDER}`)
       }
     }
     ignored = hasStarRule(rule)

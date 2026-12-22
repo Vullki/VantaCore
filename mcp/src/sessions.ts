@@ -15,14 +15,15 @@ export interface SessionInfo {
   lastUserMessage: string
 }
 
-const DEFAULT_LIMIT = 5
-const CANDIDATES = 10 // how many recent sessions are checked for a match when there is no id
+const DEFAULT_LIMIT = 10
+const LIVE_MS = 10 * 60 * 1000 // without an id, a session written this recently can be the current one
 const MESSAGE_CHARS = 200
 const MATCH_LOOKBACK = 3 // the same window leaveOutRequest uses
 const TAIL = 8
 const ID = /^[0-9a-f-]{36}$/i
 const PLACEHOLDER = /^\$\{[^}]*\}$/
-const ASK = 'Call find_sessions and ask the user which session to hand off.'
+const AGAIN = 'Ask the user which session to hand off, then call handoff_capsule again with its id and the same handoff_request.'
+const ASK = `Call find_sessions. ${AGAIN}`
 
 export const projectsRoot = (env: NodeJS.ProcessEnv): string => join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')
 
@@ -107,9 +108,16 @@ const byPath = (root: string, path: string): string => {
   return path
 }
 
-const show = (sessions: SessionInfo[]): string => sessions.map((s) => `${s.id} (last message: "${s.lastUserMessage}")`).join('; ')
+const pad = (n: number): string => String(n).padStart(2, '0')
 
-export const resolveSession = (o: { ref?: string; message: string; root: string; projectDir: string }): SessionInfo => {
+/** One line per session: `<id> | <local date and time> | <last user message>`. */
+export const sessionLines = (sessions: SessionInfo[]): string => sessions.map((s) => {
+  const d = s.modified
+  const when = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return `${s.id} | ${when} | ${s.lastUserMessage.replace(/\s+/g, ' ').trim()}` // one line each
+}).join('\n')
+
+export const resolveSession = (o: { ref?: string; message: string; root: string; projectDir: string; now: Date }): SessionInfo => {
   if (!attempt(() => statSync(o.root).isDirectory())) throw new SessionError(`No Claude projects folder was found at ${o.root}. Check CLAUDE_CONFIG_DIR. ${ASK}`)
   const ref = (o.ref ?? '').trim()
   if (ref !== '' && !PLACEHOLDER.test(ref)) {
@@ -121,12 +129,14 @@ export const resolveSession = (o: { ref?: string; message: string; root: string;
     if (!read) throw new SessionError(`The session file ${path} could not be read. ${ASK}`)
     return describe(path, read.stat, lastTyped(read.lines) ?? '')
   }
-  const recent = listSessions(o.root, o.projectDir, CANDIDATES)
+  const recent = listSessions(o.root, o.projectDir)
   const matches = recent.filter((s) => {
+    if (o.now.getTime() - s.modified.getTime() > LIVE_MS) return false // an older session can end with the same words
     const lines = attempt(() => readLines(s.path)) // may have vanished since the listing
     return lines !== undefined && findRequest(lastHumanTurns(lines, MATCH_LOOKBACK), o.message)
   })
   if (matches.length === 1) return matches[0]
-  if (matches.length > 1) throw new SessionError(`${matches.length} sessions end with this request: ${show(matches)}. I can't tell which is the current one. ${ASK}`)
-  throw new SessionError(`No recent session in this project ends with this request. Recent sessions: ${recent.length ? show(recent) : 'none'}. ${ASK}`)
+  if (matches.length > 1) throw new SessionError(`${matches.length} sessions written in the last 10 minutes have this request:\n${sessionLines(matches)}\n${AGAIN}`)
+  if (recent.length === 0) throw new SessionError(`No session of this project was found. ${ASK}`)
+  throw new SessionError(`No session written in the last 10 minutes has this request. The newest sessions of this project:\n${sessionLines(recent)}\n${AGAIN}`)
 }
