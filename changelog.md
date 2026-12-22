@@ -6,7 +6,7 @@
 > *A small local MCP server runs the VantaCore engine on a Claude Code session file. The website and the engine do not change.*
 
 ### Status
-- Built on `feat/mcp-server` from 4.9.2. Not merged and not published. The website and the engine do not change, so VantaCore stays at 4.9.2.
+- Built on `feat/mcp-server` from 4.9.2, PR #13, merged into `main` on 2026-12-22. The website and the engine do not change, so VantaCore stays at 4.9.2.
 
 ### Added
 - **`mcp/`, the MCP server.** Two tools over stdio: `handoff_capsule` shrinks a Claude Code session file into a capsule and returns its key parts, and `find_sessions` lists a project's newest sessions. It imports the engine files unchanged.
