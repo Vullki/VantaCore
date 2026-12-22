@@ -6,7 +6,7 @@
 > *Claude Code session files load directly, and the capsule's story grows with the session instead of staying one size.*
 
 ### Status
-- Committed on `feat/claude-sessions-continuity`. Not merged into `main`, not deployed: vantacore.net still serves 4.8.0.
+- Built on `feat/claude-sessions-continuity`, PR #10, merged into `main` on 2026-12-22. A merge to `main` deploys to vantacore.net.
 
 ### Added
 - **Claude Code session reader.** A `.jsonl` session is read by content: user and assistant turns are kept, tool calls become one-line `exec:` entries, tool output is folded, and `system-reminder` and task-notification noise is removed.
