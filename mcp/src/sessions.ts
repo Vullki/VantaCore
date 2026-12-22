@@ -1,6 +1,6 @@
 // Finding the Claude Code session file, and keeping the server inside the projects folder.
 
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, type Stats } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import { findRequest, lastHumanTurns } from './turns.ts'
@@ -38,14 +38,24 @@ const isInside = (root: string, file: string): boolean => {
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
 
+// File calls can fail for one file (deleted, locked, a folder named like a file); that file is skipped or reported, never a raw error.
+const attempt = <T>(fn: () => T): T | undefined => {
+  try {
+    return fn()
+  } catch {
+    return undefined
+  }
+}
+
+const readSession = (path: string): { lines: string[]; stat: Stats } | undefined => attempt(() => ({ lines: readLines(path), stat: statSync(path) }))
+
 const lastTyped = (lines: string[]): string | undefined => {
   let turns = lastHumanTurns(lines, TAIL)
   if (turns.length === TAIL && turns.every((turn) => turn.command)) turns = lastHumanTurns(lines, Infinity) // a long run of commands
   return turns.find((turn) => !turn.command)?.text.slice(0, MESSAGE_CHARS)
 }
 
-const describe = (path: string, lastUserMessage: string): SessionInfo => {
-  const stat = statSync(path)
+const describe = (path: string, stat: Stats, lastUserMessage: string): SessionInfo => {
   return { id: basename(path, '.jsonl'), path, modified: stat.mtime, bytes: stat.size, lastUserMessage }
 }
 
@@ -59,14 +69,15 @@ export const listSessions = (root: string, projectDir: string, limit = DEFAULT_L
     return [] // no folder yet
   }
   const files = names.map((name) => join(folder, name))
-    .filter((path) => isInside(root, path))
-    .map((path) => ({ path, mtime: statSync(path).mtimeMs }))
+    .map((path) => attempt(() => (isInside(root, path) ? { path, mtime: statSync(path).mtimeMs } : undefined)))
+    .filter((file) => file !== undefined)
     .sort((a, b) => b.mtime - a.mtime)
   const kept: SessionInfo[] = []
   for (const file of files) {
     if (kept.length >= limit) break
-    const last = lastTyped(readLines(file.path))
-    if (last !== undefined) kept.push(describe(file.path, last))
+    const read = readSession(file.path)
+    const last = read && lastTyped(read.lines)
+    if (read && last !== undefined) kept.push(describe(file.path, read.stat, last))
   }
   return kept
 }
@@ -77,8 +88,12 @@ const byId = (root: string, id: string): string => {
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     const path = join(root, entry.name, `${id}.jsonl`) // one level deep: subagent files are never picked
     if (!existsSync(path)) continue
-    if (isInside(root, path)) found.push({ path, mtime: statSync(path).mtimeMs })
-    else outside = true
+    const checked = attempt(() => {
+      if (!statSync(path).isFile()) return undefined // a folder named like a file
+      return isInside(root, path) ? { path, mtime: statSync(path).mtimeMs } : 'outside'
+    })
+    if (checked === 'outside') outside = true
+    else if (checked) found.push(checked)
   }
   found.sort((a, b) => b.mtime - a.mtime)
   if (found.length > 0) return found[0].path
@@ -88,23 +103,29 @@ const byId = (root: string, id: string): string => {
 
 const byPath = (root: string, path: string): string => {
   if (!existsSync(path)) throw new SessionError(`No session file at ${path}. ${ASK}`)
-  if (!isInside(root, path)) throw new SessionError(`${path} is outside the Claude projects folder, so it is not used. ${ASK}`)
+  if (!attempt(() => isInside(root, path))) throw new SessionError(`${path} is outside the Claude projects folder, so it is not used. ${ASK}`)
   return path
 }
 
 const show = (sessions: SessionInfo[]): string => sessions.map((s) => `${s.id} (last message: "${s.lastUserMessage}")`).join('; ')
 
 export const resolveSession = (o: { ref?: string; message: string; root: string; projectDir: string }): SessionInfo => {
+  if (!attempt(() => statSync(o.root).isDirectory())) throw new SessionError(`No Claude projects folder was found at ${o.root}. Check CLAUDE_CONFIG_DIR. ${ASK}`)
   const ref = (o.ref ?? '').trim()
   if (ref !== '' && !PLACEHOLDER.test(ref)) {
     let path: string
     if (ID.test(ref)) path = byId(o.root, ref)
     else if (isAbsolute(ref) && ref.endsWith('.jsonl')) path = byPath(o.root, ref)
     else throw new SessionError(`"${ref}" is neither a session id nor a full path to a .jsonl file. ${ASK}`)
-    return describe(path, lastTyped(readLines(path)) ?? '')
+    const read = readSession(path)
+    if (!read) throw new SessionError(`The session file ${path} could not be read. ${ASK}`)
+    return describe(path, read.stat, lastTyped(read.lines) ?? '')
   }
   const recent = listSessions(o.root, o.projectDir, CANDIDATES)
-  const matches = recent.filter((s) => findRequest(lastHumanTurns(readLines(s.path), MATCH_LOOKBACK), o.message))
+  const matches = recent.filter((s) => {
+    const lines = attempt(() => readLines(s.path)) // may have vanished since the listing
+    return lines !== undefined && findRequest(lastHumanTurns(lines, MATCH_LOOKBACK), o.message)
+  })
   if (matches.length === 1) return matches[0]
   if (matches.length > 1) throw new SessionError(`${matches.length} sessions end with this request: ${show(matches)}. I can't tell which is the current one. ${ASK}`)
   throw new SessionError(`No recent session in this project ends with this request. Recent sessions: ${recent.length ? show(recent) : 'none'}. ${ASK}`)

@@ -12,6 +12,8 @@ const ID_A3 = '33333333-3333-4333-8333-333333333333'
 const ID_B = '44444444-4444-4444-8444-444444444444'
 const ID_T1 = '55555555-5555-4555-8555-555555555555'
 const ID_T2 = '66666666-6666-4666-8666-666666666666'
+const ID_Y = '99999999-aaaa-4999-8999-999999999991'
+const ID_Z = '99999999-aaaa-4999-8999-999999999992'
 const ID_X = '77777777-7777-4777-8777-777777777777'
 
 const temp = mkdtempSync(join(tmpdir(), 'vantacore-mcp-sessions-'))
@@ -179,4 +181,29 @@ test('errors never carry file contents', () => {
   const secret = 'sk-' + 'x'.repeat(30)
   put(join(work, 'proj-secret'), ID_A1, session(user('hello'), assistant(`the key is ${secret}`)))
   assert.throws(() => resolveSession({ message: 'zzz', root, projectDir: join(work, 'proj-secret') }), (e: Error) => !e.message.includes(secret) && !e.message.includes('the key is'))
+})
+
+test('a projects folder that does not exist gives a SessionError that says what to do', () => {
+  const missing = join(temp, 'no-such-config', 'projects')
+  const refs = [ID_A1, join(temp, 'no-such-config', 'projects', 'p', `${ID_A1}.jsonl`), undefined]
+  for (const ref of refs) {
+    assert.throws(() => resolveSession({ ref, message: 'x', root: missing, projectDir: dirA }), (e: Error) =>
+      e instanceof SessionError && /projects folder/i.test(e.message) && /ask the user/i.test(e.message), String(ref))
+  }
+})
+
+test('a folder named <id>.jsonl next to a good session is skipped by id', () => {
+  const dirBad = join(root, 'zz-bad-folder')
+  mkdirSync(join(dirBad, `${ID_Y}.jsonl`), { recursive: true }) // newer than the real file, and not readable as one
+  const good = put(join(work, 'proj-ok'), ID_Y, session(user('fine'), assistant('ok')), 60)
+  assert.equal(resolveSession({ ref: ID_Y, message: 'x', root, projectDir: dirA }).path, good)
+})
+
+test('a folder named <id>.jsonl is a SessionError, not a raw error, by id or by path', () => {
+  const dir = join(root, 'only-bad')
+  const bad = join(dir, `${ID_Z}.jsonl`)
+  mkdirSync(bad, { recursive: true })
+  for (const ref of [ID_Z, bad]) {
+    assert.throws(() => resolveSession({ ref, message: 'x', root, projectDir: dirA }), SessionError, ref)
+  }
 })
