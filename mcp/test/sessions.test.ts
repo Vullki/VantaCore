@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { listSessions, projectsRoot, projectSlug, resolveSession, SessionError } from '../src/sessions.ts'
+import { assistant, command, session, user } from './fixture.ts'
+
+const ID_A1 = '11111111-1111-4111-8111-111111111111'
+const ID_A2 = '22222222-2222-4222-8222-222222222222'
+const ID_A3 = '33333333-3333-4333-8333-333333333333'
+const ID_B = '44444444-4444-4444-8444-444444444444'
+const ID_T1 = '55555555-5555-4555-8555-555555555555'
+const ID_T2 = '66666666-6666-4666-8666-666666666666'
+const ID_X = '77777777-7777-4777-8777-777777777777'
+
+const temp = mkdtempSync(join(tmpdir(), 'vantacore-mcp-sessions-'))
+after(() => rmSync(temp, { recursive: true, force: true }))
+
+const root = join(temp, 'projects')
+const dirA = join(root, 'proj-a')
+const dirB = join(root, 'proj-b')
+const dirTwins = join(root, 'proj-twins')
+const dirMany = join(root, 'proj-many')
+const dirEmpty = join(root, 'proj-empty')
+const outside = join(temp, 'outside')
+const sibling = join(temp, 'projects-other')
+
+// age = seconds before now, so the order of files is exact
+const put = (dir: string, id: string, lines: string[], age = 0): string => {
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, `${id}.jsonl`)
+  writeFileSync(path, lines.join('\n') + '\n')
+  const when = new Date(Date.now() - age * 1000)
+  utimesSync(path, when, when)
+  return path
+}
+
+const pathA1 = put(dirA, ID_A1, session(user('add a tide chart'), assistant('Done.')), 30)
+put(dirA, ID_A2, session(user('fix the header'), assistant('Fixed.')), 20)
+const pathA3 = put(dirA, ID_A3, session(user('first thing'), assistant('ok'), command('/usage')), 10) // later command doesn't count
+const pathB = put(dirB, ID_B, session(user('other project'), assistant('ok')))
+put(dirTwins, ID_T1, session(user('continue'), assistant('ok')), 5)
+put(dirTwins, ID_T2, session(user('continue'), assistant('ok')), 6)
+put(dirMany, '88888888-8888-4888-8888-888888888881', session(command('/usage')), 1)
+put(dirMany, '88888888-8888-4888-8888-888888888882', session(command('/usage')), 2)
+put(dirMany, '88888888-8888-4888-8888-888888888883', session(command('/usage')), 3)
+put(dirMany, '88888888-8888-4888-8888-888888888884', session(user('real one'), assistant('ok')), 4)
+put(dirMany, '88888888-8888-4888-8888-888888888885', session(user('real two'), assistant('ok')), 5)
+const outsideFile = put(outside, ID_X, session(user('secret plan'), assistant('ok')))
+const siblingFile = put(sibling, ID_X, session(user('secret plan'), assistant('ok')))
+mkdirSync(join(dirA, 'subagents'), { recursive: true })
+writeFileSync(join(dirA, 'subagents', 'agent-1.jsonl'), user('x') + '\n')
+const linkDir = join(dirA, 'link-out')
+let linked = true
+try {
+  symlinkSync(outside, linkDir, 'junction') // a junction on Windows needs no admin rights
+} catch {
+  linked = false
+}
+const linkToOutside = join(linkDir, `${ID_X}.jsonl`)
+
+test('slug', () => assert.equal(projectSlug('C:\\Users\\sam\\My App_2'), 'C--Users-sam-My-App-2'))
+
+test('projectsRoot uses CLAUDE_CONFIG_DIR, else the home folder', () => {
+  assert.equal(projectsRoot({ CLAUDE_CONFIG_DIR: join(temp, 'cfg') }), join(temp, 'cfg', 'projects'))
+  assert.match(projectsRoot({}), /[\\/]\.claude[\\/]projects$/)
+})
+
+test('listSessions: newest first, only jsonl files directly in the folder, last typed message', () => {
+  const list = listSessions(root, dirA)
+  assert.deepEqual(list.map((s) => s.id), [ID_A3, ID_A2, ID_A1])
+  assert.equal(list[0].lastUserMessage, 'first thing')
+  assert.equal(list[0].path, pathA3)
+  assert.ok(list[0].bytes > 0 && list[0].modified instanceof Date)
+})
+
+test('listSessions: a missing project folder gives an empty list', () => {
+  assert.deepEqual(listSessions(root, join(root, 'nope')), [])
+  assert.deepEqual(listSessions(root, dirEmpty), [])
+})
+
+test('listSessions: command-only files are left out and do not use up the limit', () => {
+  const list = listSessions(root, dirMany, 2)
+  assert.deepEqual(list.map((s) => s.lastUserMessage), ['real one', 'real two'])
+})
+
+test('listSessions: the last message is cut to 200 characters', () => {
+  const dir = join(root, 'proj-long')
+  put(dir, ID_A1, session(user('x'.repeat(500)), assistant('ok')))
+  assert.equal(listSessions(root, dir)[0].lastUserMessage.length, 200)
+})
+
+test('an id is found in any project folder', () => {
+  assert.equal(resolveSession({ ref: ID_B, message: 'x', root, projectDir: dirA }).path, pathB)
+})
+
+test('the same id in two folders: the newer file wins', () => {
+  const older = put(join(root, 'dup-1'), ID_X, session(user('old'), assistant('ok')), 100)
+  const newer = put(join(root, 'dup-2'), ID_X, session(user('new'), assistant('ok')), 50)
+  assert.notEqual(older, newer)
+  assert.equal(resolveSession({ ref: ID_X, message: 'x', root, projectDir: dirA }).path, newer)
+})
+
+test('a subagent file is never picked by id', () => {
+  assert.throws(() => resolveSession({ ref: 'agent-1', message: 'x', root, projectDir: dirA }), SessionError)
+})
+
+test('an unknown id tells the agent to call find_sessions and ask the user', () => {
+  assert.throws(() => resolveSession({ ref: '99999999-9999-4999-8999-999999999999', message: 'x', root, projectDir: dirA }), (e: Error) =>
+    e instanceof SessionError && /find_sessions/.test(e.message) && /ask the user/i.test(e.message))
+})
+
+test('no id: the one session whose last message matches', () => {
+  assert.equal(resolveSession({ message: 'fix the header', root, projectDir: dirA }).id, ID_A2)
+})
+
+test('an unfilled ${CLAUDE_SESSION_ID} placeholder or an empty string counts as no id', () => {
+  assert.equal(resolveSession({ ref: '${CLAUDE_SESSION_ID}', message: 'fix the header', root, projectDir: dirA }).id, ID_A2)
+  assert.equal(resolveSession({ ref: '', message: 'fix the header', root, projectDir: dirA }).id, ID_A2)
+})
+
+test('no id: a typed /handoff matches whatever message was passed', () => {
+  put(join(root, 'proj-cmd'), ID_A1, session(user('real work'), assistant('ok'), command('/handoff', 'now')))
+  assert.equal(resolveSession({ message: 'something unrelated', root, projectDir: join(root, 'proj-cmd') }).id, ID_A1)
+})
+
+test('no id: a message typed right after the request still matches', () => {
+  put(join(root, 'proj-late'), ID_A1, session(user('real work'), assistant('ok'), user('handoff please'), assistant('on it'), user('and mention the tests')))
+  assert.equal(resolveSession({ message: 'handoff please', root, projectDir: join(root, 'proj-late') }).id, ID_A1)
+})
+
+test('no id and no match: lists sessions with ids and last messages, asks the user', () => {
+  assert.throws(() => resolveSession({ message: 'nothing like it', root, projectDir: dirA }), (e: Error) =>
+    e instanceof SessionError && e.message.includes(ID_A2) && e.message.includes('fix the header') && /find_sessions/.test(e.message) && /ask the user/i.test(e.message))
+})
+
+test('two sessions with the same last message: names both, picks neither', () => {
+  assert.throws(() => resolveSession({ message: 'continue', root, projectDir: dirTwins }), (e: Error) =>
+    e instanceof SessionError && e.message.includes(ID_T1) && e.message.includes(ID_T2) && /ask the user/i.test(e.message))
+})
+
+test('a full .jsonl path inside the projects folder works', () => {
+  assert.equal(resolveSession({ ref: pathA1, message: 'x', root, projectDir: dirA }).id, ID_A1)
+})
+
+test('a file outside the projects folder is refused', () => {
+  const refs = [outsideFile, join(root, '..', 'secrets.jsonl'), siblingFile]
+  if (linked) refs.push(linkToOutside)
+  for (const ref of refs) {
+    assert.throws(() => resolveSession({ ref, message: 'x', root, projectDir: dirA }), SessionError, ref)
+  }
+})
+
+test('an id that leads through a linked folder to outside is refused', { skip: !linked }, () => {
+  const root2 = join(temp, 'root2')
+  mkdirSync(root2)
+  symlinkSync(outside, join(root2, 'link-proj'), 'junction')
+  assert.throws(() => resolveSession({ ref: ID_X, message: 'x', root: root2, projectDir: dirA }), SessionError)
+})
+
+test('a ref that is neither an id nor a full .jsonl path is refused', () => {
+  for (const ref of ['../../etc/passwd', 'notes.txt', 'relative/path.jsonl', pathA1.replace(/\.jsonl$/, '')]) {
+    assert.throws(() => resolveSession({ ref, message: 'x', root, projectDir: dirA }), SessionError, ref)
+  }
+})
+
+test('errors never carry file contents', () => {
+  const secret = 'sk-' + 'x'.repeat(30)
+  put(join(root, 'proj-secret'), ID_A1, session(user('hello'), assistant(`the key is ${secret}`)))
+  assert.throws(() => resolveSession({ message: 'zzz', root, projectDir: join(root, 'proj-secret') }), (e: Error) => !e.message.includes(secret) && !e.message.includes('the key is'))
+})
