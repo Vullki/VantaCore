@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, test } from 'node:test'
+import { prepareOutput } from '../src/output.ts'
+import { SessionError } from '../src/sessions.ts'
+
+let root: string
+let projectDir: string
+let custom: string
+const now = new Date(2026, 0, 5, 14, 10)
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'vcmcp-out-'))
+  projectDir = join(root, 'project')
+  custom = join(root, 'custom')
+  mkdirSync(projectDir)
+})
+afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+test('default folder: .handoff with its own ignore rule', () => {
+  const o = prepareOutput({ projectDir, now })
+  assert.equal(o.handoffPath, join(projectDir, '.handoff', '2026-01-05-1410-handoff.md'))
+  assert.equal(o.capsulePath, join(projectDir, '.handoff', '2026-01-05-1410-capsule.md'))
+  assert.equal(readFileSync(join(projectDir, '.handoff', '.gitignore'), 'utf8'), '*\n')
+  assert.equal(o.ignored, true)
+  assert.equal(existsSync(o.capsulePath), false)
+  assert.equal(existsSync(o.handoffPath), false)
+})
+
+test('a second handoff in the same minute gets its own names', () => {
+  const first = prepareOutput({ projectDir, now })
+  writeFileSync(first.capsulePath, 'x')
+  const second = prepareOutput({ projectDir, now })
+  assert.ok(second.capsulePath.endsWith('-1410-2-capsule.md'))
+  assert.ok(second.handoffPath.endsWith('-1410-2-handoff.md'))
+  writeFileSync(second.handoffPath, 'x') // only the handoff exists for the next pair
+  assert.ok(prepareOutput({ projectDir, now }).capsulePath.endsWith('-1410-3-capsule.md'))
+})
+
+test('an existing handoff file alone also moves the names on', () => {
+  const first = prepareOutput({ projectDir, now })
+  writeFileSync(first.handoffPath, 'x')
+  assert.ok(prepareOutput({ projectDir, now }).handoffPath.endsWith('-1410-2-handoff.md'))
+})
+
+test('a folder the user chose gets no ignore file and says so', () => {
+  const o = prepareOutput({ dir: custom, projectDir, now })
+  assert.equal(existsSync(custom), true)
+  assert.equal(existsSync(join(custom, '.gitignore')), false)
+  assert.equal(o.ignored, false)
+})
+
+test('a relative folder resolves against the project', () => {
+  const o = prepareOutput({ dir: 'notes/out', projectDir, now })
+  assert.equal(o.handoffPath, join(projectDir, 'notes', 'out', '2026-01-05-1410-handoff.md'))
+})
+
+test('an existing .gitignore is left alone; ignored only when a line is exactly *', () => {
+  const dir = join(projectDir, '.handoff')
+  mkdirSync(dir)
+  writeFileSync(join(dir, '.gitignore'), 'notes.txt\n')
+  assert.equal(prepareOutput({ projectDir, now }).ignored, false)
+  assert.equal(readFileSync(join(dir, '.gitignore'), 'utf8'), 'notes.txt\n')
+  writeFileSync(join(dir, '.gitignore'), 'notes.txt\r\n*\r\n')
+  assert.equal(prepareOutput({ projectDir, now }).ignored, true)
+  assert.equal(readFileSync(join(dir, '.gitignore'), 'utf8'), 'notes.txt\r\n*\r\n')
+})
+
+test('a leading ~ means the home folder, never a folder named ~', () => {
+  const home = join(root, 'home')
+  mkdirSync(home)
+  for (const dir of ['~/handoffs', '~\\handoffs']) {
+    const o = prepareOutput({ dir, projectDir, now, home })
+    assert.equal(o.handoffPath, join(home, 'handoffs', '2026-01-05-1410-handoff.md'))
+  }
+  assert.equal(prepareOutput({ dir: '~', projectDir, now, home }).handoffPath, join(home, '2026-01-05-1410-handoff.md'))
+  assert.equal(existsSync(join(projectDir, '~')), false)
+})
+
+test('a folder that cannot be made is a SessionError that names it', () => {
+  writeFileSync(join(projectDir, '.handoff'), 'a file in the way')
+  assert.throws(() => prepareOutput({ projectDir, now }), (e: Error) =>
+    e instanceof SessionError && e.message.includes('.handoff') && /another folder/i.test(e.message) && /chat/i.test(e.message))
+})
