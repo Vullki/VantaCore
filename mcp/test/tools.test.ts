@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { projectSlug } from '../src/sessions.ts'
+import { findSessions, handoffCapsule, type Context } from '../src/tools.ts'
+import { assistant, session, toolCall, user } from './fixture.ts'
+
+const ID = '11111111-1111-4111-8111-111111111111'
+const ID_MIXED = '22222222-2222-4222-8222-222222222222'
+const ID_SECRET = '33333333-3333-4333-8333-333333333333'
+const ID_SHORT = '44444444-4444-4444-8444-444444444444'
+const KEY = 'sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+
+const temp = mkdtempSync(join(tmpdir(), 'vantacore-mcp-tools-'))
+after(() => rmSync(temp, { recursive: true, force: true }))
+
+const filler = (n: number): string => `Checked the harmonic table for station ${n} against the harbour office constants: the offsets for the M2, S2 and K1 components agree, and the rounding for station ${n} stays within a minute of the reference clock, so the predicted high water at the ${n}0 metre mark holds.`
+
+const many = (from: number, to: number): string => Array.from({ length: to - from + 1 }, (_, i) => filler(from + i)).join(' ')
+
+const projectDir = join(temp, 'work', 'tide-table')
+const emptyDir = join(temp, 'work', 'quiet')
+const env = { CLAUDE_CONFIG_DIR: join(temp, 'claude') }
+const ctx: Context = { env, projectDir, now: new Date(2026, 11, 22, 9, 5) }
+const folder = join(env.CLAUDE_CONFIG_DIR, 'projects', projectSlug(projectDir))
+const handoffDir = join(projectDir, '.handoff')
+mkdirSync(folder, { recursive: true })
+mkdirSync(join(env.CLAUDE_CONFIG_DIR, 'projects', projectSlug(emptyDir)), { recursive: true })
+
+const work = (): string[] => [
+  user('Fix the tide importer so it reads the harmonic constants from CSV. Decision: we use CSV, not JSON. Never change the station ids in data/stations.csv.'),
+  assistant('I will start with src/importer.ts. ' + many(1, 12)),
+  ...toolCall('Bash', { command: 'npm test -- importer' }, 'ok 12 tests passed\n' + filler(4)),
+  assistant('The importer tests pass. ' + many(13, 18)),
+]
+
+const put = (id: string, lines: string[]): string => {
+  const path = join(folder, `${id}.jsonl`)
+  writeFileSync(path, lines.join('\n') + '\n')
+  return path
+}
+
+const plainPath = put(ID, session(...work(), user('handoff'), assistant('Writing the handoff now.')))
+put(ID_MIXED, session(...work(), user('rename the feed, then handoff'), assistant('Renaming the feed first.'), ...toolCall('Bash', { command: 'git mv feed.ts tides.ts' }, 'renamed'), assistant('Renamed the feed to tides.ts. ' + many(19, 22))))
+put(ID_SECRET, session(
+  user(`Use ${KEY} to call the harbour feed.\n\nThen   fix   the importer.`),
+  assistant('Calling the feed. ' + many(1, 8)),
+  ...toolCall('Bash', { command: `curl -H "Authorization: Bearer ${KEY}" https://feed.example/tides` }, 'ok\n' + filler(3)),
+  assistant('The feed answered. ' + many(9, 16)),
+  user(`Use ${KEY} to call the harbour feed.\n\nThen   fix   the importer.`),
+  assistant('Done. ' + filler(7)),
+))
+put(ID_SHORT, session(user('hi'), assistant('hello')))
+
+const files = (dir: string): string[] => readdirSync(dir).sort()
+
+test('the stop point is the real work, not the request', async () => {
+  const out = await handoffCapsule({ session: ID, last_user_message: 'handoff' }, ctx)
+  assert.match(out, /^capsule: .+-capsule\.md\nwrite the handoff to: .+-handoff\.md\n/)
+  assert.match(out, /handoff request: left out\n/)
+  assert.match(out, /last user message:\nFix the tide importer/)
+})
+
+test('the answer has the exact shape, with one-decimal MB and whole numbers', async () => {
+  const out = await handoffCapsule({ session: ID, last_user_message: 'handoff' }, { ...ctx, now: new Date(2026, 11, 22, 10, 7) })
+  const lines = out.split('\n')
+  assert.equal(lines[0], `capsule: ${join(handoffDir, '2026-12-22-1007-capsule.md')}`)
+  assert.equal(lines[1], `write the handoff to: ${join(handoffDir, '2026-12-22-1007-handoff.md')}`)
+  assert.match(lines[2], new RegExp(`^session: ${ID} \\(\\d+\\.\\d MB, shrunk to \\d+ characters in \\d+ ms\\)$`))
+  assert.equal(lines[3], 'handoff request: left out')
+  assert.equal(lines[4], 'kept out of git: yes')
+  assert.equal(lines[5], '')
+  assert.match(lines[6], /^## WHERE IT STOPPED/)
+})
+
+test('a request that asks for more is kept', async () => {
+  const out = await handoffCapsule({ session: ID_MIXED, last_user_message: 'rename the feed, then handoff', only_handoff: false }, ctx)
+  assert.match(out, /handoff request: kept, it asked for more than the handoff\n/)
+  assert.match(out, /rename the feed/)
+})
+
+test('a request that is not in the file leaves nothing out and says so', async () => {
+  const out = await handoffCapsule({ session: ID_MIXED, last_user_message: 'something nobody typed' }, ctx)
+  assert.match(out, /handoff request: not found in the file, nothing left out\n/)
+})
+
+test('no secret gets through', async () => {
+  const out = await handoffCapsule({ session: ID_SECRET, last_user_message: 'x', only_handoff: false }, ctx)
+  const capsule = /^capsule: (.+)$/m.exec(out)![1]
+  assert.ok(!out.includes(KEY))
+  assert.ok(!readFileSync(capsule, 'utf8').includes(KEY))
+  assert.ok(!findSessions(ctx).includes(KEY))
+})
+
+test('nothing else is touched', async () => {
+  rmSync(handoffDir, { recursive: true, force: true })
+  const before = { bytes: readFileSync(plainPath), mtime: statSync(plainPath).mtimeMs }
+  utimesSync(plainPath, new Date(2026, 0, 1), new Date(2026, 0, 1))
+  const mtime = statSync(plainPath).mtimeMs
+  const out = await handoffCapsule({ session: ID, last_user_message: 'handoff' }, ctx)
+  assert.deepEqual(files(handoffDir), ['.gitignore', '2026-12-22-0905-capsule.md'])
+  assert.ok(readFileSync(plainPath).equals(before.bytes))
+  assert.equal(statSync(plainPath).mtimeMs, mtime)
+  assert.match(out, /capsule: /)
+})
+
+test('a failed call leaves no folder and no file behind', async () => {
+  const other = join(temp, 'work', 'nowhere')
+  const home = join(env.CLAUDE_CONFIG_DIR, 'projects', projectSlug(other))
+  mkdirSync(home, { recursive: true })
+  writeFileSync(join(home, ID_SHORT + '.jsonl'), session(user('hi'), assistant('hello')).join('\n') + '\n')
+  const failing = { ...ctx, projectDir: other }
+  await assert.rejects(handoffCapsule({ session: ID_SHORT, last_user_message: 'hi' }, failing), /too short/i)
+  await assert.rejects(handoffCapsule({ session: ID_SHORT, last_user_message: 'hi', output_dir: join(temp, 'chosen') }, failing), /too short/i)
+  assert.ok(!existsSync(other), 'no project folder or .handoff was made')
+  assert.ok(!existsSync(join(temp, 'chosen')))
+})
+
+test('a second handoff in the same minute overwrites nothing', async () => {
+  const first = await handoffCapsule({ session: ID, last_user_message: 'handoff' }, ctx)
+  const path = /^capsule: (.+)$/m.exec(first)![1]
+  const bytes = readFileSync(path)
+  const second = await handoffCapsule({ session: ID, last_user_message: 'handoff' }, ctx)
+  const next = /^capsule: (.+)$/m.exec(second)![1]
+  assert.notEqual(next, path)
+  assert.ok(readFileSync(path).equals(bytes))
+})
+
+test("the user's own folder is not kept out of git by HANDOFF", async () => {
+  const dir = join(temp, 'notes')
+  const out = await handoffCapsule({ session: ID, last_user_message: 'handoff', output_dir: dir }, ctx)
+  assert.match(out, /kept out of git: not by HANDOFF, check this folder\n/)
+  assert.ok(out.startsWith(`capsule: ${join(dir, '2026-12-22-0905-capsule.md')}`))
+})
+
+test('find_sessions: one line per session, newest first, message folded', () => {
+  utimesSync(join(folder, `${ID_SECRET}.jsonl`), new Date(2026, 11, 22, 8, 30), new Date(2026, 11, 22, 8, 30))
+  utimesSync(join(folder, `${ID}.jsonl`), new Date(2026, 11, 21, 7, 4), new Date(2026, 11, 21, 7, 4))
+  const lines = findSessions(ctx).split('\n')
+  assert.ok(lines.length >= 2)
+  assert.ok(lines.every((line) => /^[0-9a-f-]{36} \| \d{4}-\d{2}-\d{2} \d{2}:\d{2} \| .*$/.test(line)))
+  const secret = lines.find((line) => line.startsWith(ID_SECRET))!
+  assert.match(secret, /^[^|]+\| 2026-12-22 08:30 \| Use .* to call the harbour feed\. Then fix the importer\.$/)
+  assert.ok(lines.find((line) => line.startsWith(ID))!.includes('| 2026-12-21 07:04 |'))
+  assert.ok(lines.findIndex((l) => l.startsWith(ID_SECRET)) < lines.findIndex((l) => l.startsWith(ID)))
+})
+
+test('find_sessions with none says so in one sentence naming the folder', () => {
+  const out = findSessions({ ...ctx, projectDir: emptyDir })
+  assert.ok(!out.includes('\n'))
+  assert.ok(out.includes(emptyDir))
+  assert.match(out, /ask the user for the session file/i)
+})
