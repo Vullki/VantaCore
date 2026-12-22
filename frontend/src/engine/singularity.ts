@@ -1555,12 +1555,42 @@ export class Singularity {
     return (trimmed.startsWith('{') || trimmed.startsWith('[')) && this.isToolPayload(trimmed)
   }
 
+  /**
+   * Brackets that shape the JSON on one line. Brackets inside a closed "string" are text; a string with no closing
+   * quote (cut or multi-line JSON) still counts its brackets. One pass, so a huge cut line stays linear.
+   */
+  private brackets(line: string): { opens: number; closes: number } {
+    let opens = 0
+    let closes = 0
+    let inString = false
+    let stringOpens = 0
+    let stringCloses = 0
+    for (let index = 0; index < line.length; index += 1) {
+      const char = line[index]
+      if (inString && char === '\\') index += 1
+      else if (char === '"') {
+        inString = !inString
+        stringOpens = 0
+        stringCloses = 0
+      } else if (char === '{' || char === '[') {
+        if (inString) stringOpens += 1
+        else opens += 1
+      } else if (char === '}' || char === ']') {
+        if (inString) stringCloses += 1
+        else closes += 1
+      }
+    }
+    return { opens: opens + stringOpens, closes: closes + stringCloses }
+  }
+
   private braceDepth(line: string): number {
-    return (line.match(/[{[]/g) ?? []).length - (line.match(/[}\]]/g) ?? []).length
+    const { opens, closes } = this.brackets(line)
+    return opens - closes
   }
 
   private consumeToolBlock(lines: string[], start: number): number {
-    const first = lines[start] ?? ''
+    // An `exec:` line shows a command or a search pattern: its brackets are not JSON.
+    const first = /^\s*exec:\s+[^\s{[]/i.test(lines[start] ?? '') ? '' : lines[start] ?? ''
     let depth = this.braceDepth(first)
     let sawJson = /[{[]/.test(first)
     let index = start + 1
@@ -1600,8 +1630,7 @@ export class Singularity {
         if (/[{[]/.test(raw) && depth <= 0 && !pendingResult()) break
         continue
       }
-      const opens = (raw.match(/[{[]/g) ?? []).length
-      const closes = (raw.match(/[}\]]/g) ?? []).length
+      const { opens, closes } = this.brackets(raw)
       const jsonToken = opens > 0 || closes > 0 || /^[[\]"'{},]/.test(trimmed) || /^\s+\S/.test(raw)
       if (!jsonToken && depth <= 0) break
       depth += opens - closes

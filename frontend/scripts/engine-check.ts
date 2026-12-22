@@ -973,6 +973,33 @@ const unclosedHeaders = Array.from({ length: 8000 }, (_, index) => `tidal/fixtur
 const unclosedMs = Math.min(...[0, 1, 2].map(() => timeMs(() => redactSecrets(unclosedHeaders))))
 check('private key: 8,000 END-less headers in under 50 ms', unclosedMs < 50, `${unclosedMs.toFixed(0)} ms`)
 
+// A bracket inside a command or inside a quoted string is text, not JSON structure: it must never swallow the reply that follows.
+const replyAfterTools = 'The feed retry works now and all 14 tide tests pass.'
+const lastReplyOf = (transcript: string): string => stopField(new Singularity().process(`${commitFiller}\n\n${transcript}`).compressed, 'last assistant reply:')
+const bracketCases: Array<[string, string]> = [
+  ['a command with an unclosed {', viaReader(bash('git log --format={', 'ok'), { say: replyAfterTools })],
+  ['a search pattern with an unclosed [', viaReader({ tool: 'Grep', input: { pattern: 'retryFeed\\[' }, output: 'ok' }, { say: replyAfterTools })],
+  ['a command cut at its limit inside a {', viaReader(bash(`node -e "${'tide '.repeat(20)}if (x) { ${'feed '.repeat(20)}}"`, 'ok'), { say: replyAfterTools })],
+  ['a result with an unclosed {', viaReader(bash('cat tidal/src/feed.ts', 'export const retry = () => {'), { say: replyAfterTools })],
+  ['a result with an unclosed [', viaReader(bash('cat tidal/src/feed.ts', 'const stations = ['), { say: replyAfterTools })],
+  ['a result with an escaped quote before the {', viaReader(bash('cat tidal/src/feed.ts', 'say "tide" then {'), { say: replyAfterTools })],
+  ['brackets in both, over several calls', viaReader(bash('grep -n "{" a.ts', 'a {'), bash('grep -n "[" b.ts', 'b ['), { say: replyAfterTools })],
+  ['a Tool Call export with a { in its arguments', toolTurns('Tool Call: run_command\n{"name":"run_command","arguments":{"command":"grep -n \'{\' tidal/src/feed.ts"}}', replyAfterTools)],
+  ['an args / result export with a { in its output', toolTurns('Tool call: run_command\nargs: {"command":"cat tidal/src/feed.ts"}\nresult: {"exitCode":0,"stdout":"if (late) {"}', replyAfterTools)],
+]
+for (const [name, transcript] of bracketCases) {
+  const reply = lastReplyOf(transcript)
+  check(`brackets: ${name} keeps the reply`, reply.includes(replyAfterTools), `got ${JSON.stringify(reply.slice(0, 160))}`)
+}
+// Guards: real JSON payloads still leave the reply, whole.
+const prettyPayload = toolTurns('Tool call: write_file\nargs: {\n  "path": "tidal/src/feed.ts",\n  "content": "PAYLOAD-BODY {",\n  "tags": [\n    "PAYLOAD-TAG"\n  ]\n}', replyAfterTools)
+const prettyReply = lastReplyOf(prettyPayload)
+check('brackets: a multi-line JSON payload is removed whole and the reply stays', prettyReply.includes(replyAfterTools) && !/PAYLOAD-|"path"|"tags"/.test(prettyReply), JSON.stringify(prettyReply.slice(0, 200)))
+// Linear: one long cut JSON line full of escaped quotes and no closing quote.
+const cutJsonLine = toolTurns(`Tool call: read_file\nresult: {"content":"${'\\"tide\\" { '.repeat(60_000)}`, replyAfterTools)
+const cutJsonMs = Math.min(...[0, 1].map(() => timeMs(() => new Singularity().process(cutJsonLine))))
+check('brackets: a 600 K cut JSON line is read in under 1.5 s', cutJsonMs < 1500, `${cutJsonMs.toFixed(0)} ms`)
+
 if (failures) {
   console.log(`\n${failures} check(s) failed`)
   process.exitCode = 1
