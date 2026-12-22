@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
@@ -83,4 +83,30 @@ test('a folder that cannot be made is a SessionError that names it', () => {
   writeFileSync(join(projectDir, '.handoff'), 'a file in the way')
   assert.throws(() => prepareOutput({ projectDir, now }), (e: Error) =>
     e instanceof SessionError && e.message.includes('.handoff') && /another folder/i.test(e.message) && /chat/i.test(e.message))
+})
+
+test('a blank dir means the default folder, with the ignore rule', () => {
+  for (const dir of ['', '  ']) {
+    const o = prepareOutput({ dir, projectDir, now })
+    assert.equal(o.handoffPath, join(projectDir, '.handoff', '2026-01-05-1410-handoff.md'))
+    assert.equal(readFileSync(join(projectDir, '.handoff', '.gitignore'), 'utf8'), '*\n')
+    assert.equal(o.ignored, true)
+    assert.equal(readdirSync(projectDir).join(), '.handoff')
+  }
+})
+
+test('spaces around a real dir are trimmed', () => {
+  const o = prepareOutput({ dir: ' notes ', projectDir, now })
+  assert.equal(o.handoffPath, join(projectDir, 'notes', '2026-01-05-1410-handoff.md'))
+})
+
+test('a dir that is the project .handoff folder is the default folder', () => {
+  for (const dir of ['.handoff', './.handoff/', join(projectDir, '.handoff')]) {
+    const o = prepareOutput({ dir, projectDir, now })
+    assert.equal(o.handoffPath, join(projectDir, '.handoff', '2026-01-05-1410-handoff.md'))
+    assert.equal(readFileSync(join(projectDir, '.handoff', '.gitignore'), 'utf8'), '*\n')
+    assert.equal(o.ignored, true)
+    assert.deepEqual(readdirSync(projectDir), ['.handoff'])
+    rmSync(join(projectDir, '.handoff'), { recursive: true })
+  }
 })

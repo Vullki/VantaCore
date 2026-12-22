@@ -2,7 +2,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { SessionError } from './sessions.ts'
 
 export interface OutputOptions {
@@ -32,8 +32,12 @@ const hasStarRule = (path: string): boolean => {
 
 /** Makes the folder and picks free names for the two files; writes neither of them. */
 export const prepareOutput = (o: OutputOptions): { capsulePath: string; handoffPath: string; ignored: boolean } => {
-  const own = o.dir === undefined
-  const folder = own ? join(o.projectDir, DEFAULT_DIR) : resolveDir(o.dir!, o.projectDir, o.home ?? homedir())
+  const defaultFolder = join(o.projectDir, DEFAULT_DIR)
+  const asked = o.dir?.trim() // an empty value is how an agent says "no value"
+  const chosen = asked ? resolveDir(asked, o.projectDir, o.home ?? homedir()) : defaultFolder
+  // The project's own .handoff folder is the default one however it was written (relative() is right on Windows and Linux).
+  const own = relative(defaultFolder, chosen) === ''
+  const folder = own ? defaultFolder : chosen
   try {
     mkdirSync(folder, { recursive: true })
   } catch {
