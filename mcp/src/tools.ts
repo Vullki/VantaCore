@@ -6,6 +6,7 @@ import { makeCapsule, keyParts } from './capsule.ts'
 import { OTHER_FOLDER, prepareOutput } from './output.ts'
 import { listSessions, projectsRoot, readLines, resolveSession, SessionError, sessionLines } from './sessions.ts'
 import { leaveOutRequest } from './turns.ts'
+import { fullWords, typedMessages, wordsPart } from './words.ts'
 
 export interface Context {
   env: NodeJS.ProcessEnv
@@ -39,11 +40,13 @@ export const handoffCapsule = async (
   // Only now is anything made on disk, so a call that fails leaves nothing behind.
   const out = prepareOutput({ dir: args.output_dir, projectDir: ctx.projectDir, now: ctx.now })
   const git = `kept out of git: ${out.ignored ? 'yes' : 'not by HANDOFF, check this folder'}`
+  const words = typedMessages(lines) // without the handoff request, like the capsule
   if (!result) {
     return ['capsule: none, this session is too short to shrink', `write the handoff to: ${out.handoffPath}`, `session: ${info.id} (${size} MB)`, git, '', TOO_SHORT].join('\n')
   }
   try {
-    writeFileSync(out.capsulePath, result.compressed.toWellFormed(), { flag: 'wx', mode: 0o600 }) // never overwrites; only the user can read it
+    // The file ends with every typed message in full; the answer below carries the list cut to size.
+    writeFileSync(out.capsulePath, `${result.compressed}\n\n${fullWords(words)}\n`.toWellFormed(), { flag: 'wx', mode: 0o600 }) // never overwrites; only the user can read it
   } catch {
     throw new SessionError(`The capsule could not be written to the folder ${dirname(out.capsulePath)}. ${OTHER_FOLDER}`)
   }
@@ -57,6 +60,8 @@ export const handoffCapsule = async (
     git,
     '',
     keyParts(result.compressed),
+    '',
+    wordsPart(words),
   ].join('\n')
 }
 
