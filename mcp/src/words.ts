@@ -15,6 +15,7 @@ type Json = Record<string, unknown>
 const USER_PREFIX = 'User:\n'
 const TYPED_TURNS = new Set(['human', 'sdk']) // sdk: a prompt given to a headless run
 const REPLY_TAIL = 200
+const LAST_PARAGRAPH = 40 // a closing paragraph this long stands by itself
 const MESSAGE_LIMIT = 2500
 const MESSAGE_HEAD = 1500
 const MESSAGE_TAIL = 800
@@ -63,9 +64,10 @@ const prose = (entry: Json): string => {
   return redactSecrets(String(texts.at(-1)?.text ?? '')).trim()
 }
 
-// The end of a reply is where the agent asks or reports; a cut lands on a word.
+// The end of a reply is where the agent asks or reports: its last paragraph, unless that is only a word or two. A cut lands on a word.
 const tail = (reply: string): string => {
-  const flat = reply.replace(/\s+/g, ' ').trim()
+  const last = reply.trim().split(/\n[ \t]*\n/).at(-1) ?? ''
+  const flat = (last.trim().length >= LAST_PARAGRAPH ? last : reply).replace(/\s+/g, ' ').trim()
   if (flat.length <= REPLY_TAIL) return flat
   const cut = flat.slice(flat.length - REPLY_TAIL)
   return `… ${cut.slice(cut.indexOf(' ') + 1)}`

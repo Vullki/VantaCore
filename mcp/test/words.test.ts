@@ -63,6 +63,12 @@ test('each message carries its time and the end of the reply it answered', () =>
   assert.ok(found[1].answering.length <= 210)
   assert.equal(found[2].answering, '') // no new reply between the second and third message
   assert.equal(found[3].answering, 'Kept. Nothing was deleted.')
+
+  // A closing paragraph long enough to stand by itself is shown alone; a very short one comes with what led to it.
+  const [, asked] = typedMessages([typed('Go on.'), assistant('The importer is done and all twelve tests pass.\n\nShall I add the Arabic station names to the table next?'), typed('Yes.')])
+  assert.equal(asked.answering, 'Shall I add the Arabic station names to the table next?')
+  const [, short] = typedMessages([typed('Go on.'), assistant('The importer is done and all twelve tests pass.\n\nOkay?'), typed('Yes.')])
+  assert.equal(short.answering, 'The importer is done and all twelve tests pass. Okay?')
 })
 
 test('text written by the app or another agent never appears as the user\'s', () => {
