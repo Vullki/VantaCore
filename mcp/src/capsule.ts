@@ -5,12 +5,10 @@ import { Singularity } from '../../frontend/src/engine/singularity.ts'
 import type { CompressionResult } from '../../frontend/src/engine/types.ts'
 import { sectionOf } from '../../frontend/scripts/capsule-helpers.ts'
 
+// The two sections the engine reads straight off the session. The ones it has to guess (final state, open loops,
+// do-not-repeat, decisions) stay in the capsule file: in a live handoff the user's own messages say those things exactly.
 const KEY_SECTIONS = [
   '## WHERE IT STOPPED',
-  '## CURRENT FINAL STATE',
-  '## OPEN LOOPS / NEXT ACTIONS',
-  '## DO NOT REPEAT / DO NOT CHANGE',
-  '## DECISION LOG',
   '## KEY COMMANDS / FILES / ARTIFACTS',
 ]
 const CUT_NOTE = '(cut here; the rest is in the capsule file)'
@@ -25,7 +23,7 @@ export const makeCapsule = async (jsonl: string): Promise<CompressionResult | un
   return result.compressed.startsWith('# VantaCore Memory Capsule') ? result : undefined
 }
 
-/** The six sections a handoff is written from, in capsule order, cut at a line end when longer than `limit`. */
+/** The capsule sections a handoff is written from, in capsule order, cut at a line end when longer than `limit`. */
 export const keyParts = (capsule: string, limit = 16000): string => {
   const text = KEY_SECTIONS.map((heading) => sectionOf(capsule, heading).trimEnd()).filter((section) => section !== '').join('\n\n')
   if (text.length <= limit) return text

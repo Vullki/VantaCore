@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { typedMessages, wordsPart, fullWords } from '../src/words.ts'
+import { readWords, typedMessages, wordsPart, fullWords } from '../src/words.ts'
 import { assistant, command, queued, toolCall, user } from './fixture.ts'
 
 // Lines as the desktop app writes them since Claude Code 2.1.187: each carries a mark that says who wrote it.
@@ -84,6 +84,18 @@ test('a session with no marks keeps today\'s reading of who typed', () => {
   assert.deepEqual(typedMessages(old).map((m) => m.text), ['Fix the importer.', 'And the tests.'])
 })
 
+test('the agent\'s latest reply closes the list: whole when short, its start and its end when long', () => {
+  const short = readWords([typed('Go on.'), assistant('First step done.'), assistant('All done. Shall I push?')])
+  assert.equal(short.lastReply, 'All done. Shall I push?')
+  assert.ok(wordsPart(short.messages, undefined, short.lastReply).endsWith("--- after the last message, the agent's latest reply ---\nAll done. Shall I push?"))
+  const long = readWords([typed('Go on.'), assistant('VERDICT: it works. ' + 'detail '.repeat(600) + 'Shall I push it now?')])
+  const part = wordsPart(long.messages, undefined, long.lastReply)
+  assert.ok(part.includes('VERDICT: it works.') && part.endsWith('Shall I push it now?'))
+  assert.match(part, /characters of this reply left out here/)
+  assert.ok(fullWords(long.messages, long.lastReply).includes('detail '.repeat(600)), 'the file copy has the whole reply')
+  assert.equal(readWords([assistant('Hello.'), typed('Stop.')]).lastReply, '') // nothing was said after the last message
+})
+
 test('the part for the agent says what it is and shows every message when they fit', () => {
   const part = wordsPart(typedMessages(marked()))
   assert.match(part, /^## THE USER'S OWN MESSAGES\n/)
@@ -94,20 +106,37 @@ test('the part for the agent says what it is and shows every message when they f
   assert.ok(wordsPart([]).includes('none found'))
 })
 
-test('a very long paste is cut in the middle, and too many messages lose the middle ones, with a note each time', () => {
-  const paste = 'START ' + 'x'.repeat(6000) + ' END'
-  const [one] = typedMessages([typed(paste)])
-  assert.equal(one.text, paste) // the message itself is kept whole
-  const part = wordsPart([one])
-  assert.ok(part.includes('START') && part.includes('END') && part.length < 3200)
-  assert.match(part, /\[… 3,\d{3} characters left out here; the capsule file has the whole message …\]/)
+test('what the user typed is never cut; only a long paste is, and it says so', () => {
+  const dictated = 'I asked for a skill, just a skill. ' + 'and then I said more about it. '.repeat(250) + 'That was the point.' // about 7,800 characters, typed
+  const pasted = `Look at this log, my question is below it.\n\n<pasted_content id="ab12">\nFIRST LINE\n${'log line\n'.repeat(700)}LAST LINE\n</pasted_content id="ab12">\n\nWhy does it fail on the last line?`
+  const [long, withPaste] = typedMessages([typed(dictated), typed(pasted)])
+  assert.equal(long.text, dictated)
+  const part = wordsPart([long, withPaste])
+  assert.ok(part.includes(dictated), 'a long typed message is shown whole')
+  assert.ok(part.includes('Look at this log, my question is below it.') && part.includes('Why does it fail on the last line?'), 'the words around a paste stay')
+  assert.ok(part.includes('<pasted_content id="ab12">\nFIRST LINE') && part.includes('LAST LINE\n</pasted_content id="ab12">'), 'the paste keeps its start and its end')
+  assert.match(part, /\[… 5,\d{3} characters of this paste left out here; the capsule file has all of it …\]/)
+  assert.ok(fullWords([long, withPaste]).includes('log line\n'.repeat(700)), 'the file copy has the whole paste')
 
+  // A huge message with no paste mark (older Claude Code) is cut too, as a last resort.
+  const [unmarked] = typedMessages([typed('HEAD ' + 'z'.repeat(20000) + ' TAIL')])
+  const cut = wordsPart([unmarked])
+  assert.ok(cut.includes('HEAD') && cut.includes('TAIL') && cut.length < 12500)
+  assert.match(cut, /characters of this message left out here/)
+})
+
+test('too many messages lose the middle ones, with a note; Arabic counts for more room than English', () => {
   const many = Array.from({ length: 60 }, (_, i) => ({ time: '', text: `Message number ${i + 1}. ` + 'word '.repeat(150), answering: 'An earlier reply. '.repeat(8).trim() }))
-  const tight = wordsPart(many, 12000)
-  assert.ok(tight.length <= 12000 + 400)
+  const tight = wordsPart(many, 3000) // rough tokens: about 12,000 English characters
+  assert.ok(tight.length <= 12000 + 600, String(tight.length))
   assert.ok(tight.includes('Message number 1.') && tight.includes('Message number 60.'), 'the first and the newest stay')
   assert.match(tight, /\[… \d+ messages from the middle are left out here; the capsule file has all 60 …\]/)
   assert.ok(!tight.includes('Message number 30.'))
   const full = fullWords(many)
   for (const n of [1, 30, 60]) assert.ok(full.includes(`Message number ${n}.`), 'the file copy leaves nothing out')
+
+  // The same number of characters in Arabic takes more of the answer, so fewer messages fit.
+  const arabic = many.map((m, i) => ({ ...m, text: `رسالة رقم ${i + 1}. ` + 'كلمة '.repeat(150) }))
+  const kept = (text: string): number => text.split('\n').filter((l) => /^--- \d+ of 60/.test(l)).length
+  assert.ok(kept(wordsPart(arabic, 3000)) < kept(tight), 'Arabic is counted as heavier')
 })

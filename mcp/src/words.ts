@@ -16,14 +16,22 @@ const USER_PREFIX = 'User:\n'
 const TYPED_TURNS = new Set(['human', 'sdk']) // sdk: a prompt given to a headless run
 const REPLY_TAIL = 200
 const LAST_PARAGRAPH = 40 // a closing paragraph this long stands by itself
-const MESSAGE_LIMIT = 2500
-const MESSAGE_HEAD = 1500
-const MESSAGE_TAIL = 800
-const TOTAL_LIMIT = 28000
+// What the user typed is never cut. Only a long paste is, and Claude Code marks a paste in the file.
+const PASTE = /(<pasted_content[^>]*>\n?)([\s\S]*?)(\n?<\/pasted_content[^>]*>)/g
+const PASTE_LIMIT = 1500
+const PASTE_HEAD = 900
+const PASTE_TAIL = 400
+const UNMARKED_LIMIT = 12000 // a message this long with no paste mark (older Claude Code) is almost surely a paste
+const UNMARKED_HEAD = 8000
+const UNMARKED_TAIL = 3000
+const TOTAL_TOKENS = 16000 // Claude Code limits the size of a tool's answer; this keeps the list well inside it in any language
 const KEEP_FIRST = 3 // the opening messages say what the work is for
 const WITH_REPLY = 10 // when space is short, only the newest messages keep the reply they answered
 const SHORT_ANSWER = 80 // a short message is an answer, and means little without its question
 const HEADING = "## THE USER'S OWN MESSAGES"
+const LAST_REPLY_LIMIT = 1500 // the agent's latest reply: whole when short, else its start (the verdict) and its end (the question)
+const LAST_REPLY_HEAD = 600
+const LAST_REPLY_TAIL = 700
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -73,8 +81,8 @@ const tail = (reply: string): string => {
   return `… ${cut.slice(cut.indexOf(' ') + 1)}`
 }
 
-/** Every message the user typed, oldest first. A message sent while the agent was busy is listed once. */
-export const typedMessages = (lines: string[]): TypedMessage[] => {
+/** Every message the user typed, oldest first, and the agent's latest reply after the last of them ('' when there is none). */
+export const readWords = (lines: string[]): { messages: TypedMessage[]; lastReply: string } => {
   const found: TypedMessage[] = []
   const queued = new Set<string>()
   let reply = ''
@@ -98,15 +106,40 @@ export const typedMessages = (lines: string[]): TypedMessage[] => {
     found.push({ time: localTime(entry.timestamp), text, answering: tail(reply) })
     reply = '' // a second message in a row answers nothing new
   }
-  return found
+  return { messages: found, lastReply: reply }
+}
+
+/** Every message the user typed, oldest first. A message sent while the agent was busy is listed once. */
+export const typedMessages = (lines: string[]): TypedMessage[] => readWords(lines).messages
+
+// What the agent said last is where the work really stopped. Read off the file, not guessed.
+const closing = (lastReply: string, whole: boolean): string[] => {
+  const text = lastReply.trim()
+  if (!text) return []
+  const body = whole || text.length <= LAST_REPLY_LIMIT
+    ? text
+    : `${text.slice(0, LAST_REPLY_HEAD)}\n[… ${count(text.length - LAST_REPLY_HEAD - LAST_REPLY_TAIL)} characters of this reply left out here; the capsule file has all of it …]\n${text.slice(text.length - LAST_REPLY_TAIL)}`
+  return [`--- after the last message, the agent's latest reply ---\n${body}`]
 }
 
 const count = (n: number): string => n.toLocaleString('en-US')
 
+const middleCut = (text: string, head: number, end: number, what: string): string =>
+  `${text.slice(0, head)}\n[… ${count(text.length - head - end)} characters of ${what} left out here; the capsule file has all of it …]\n${text.slice(text.length - end)}`
+
+// The message as the answer shows it: typed words whole, a long paste by its start and end.
 const shown = (text: string, whole: boolean): string => {
-  if (whole || text.length <= MESSAGE_LIMIT) return text
-  const left = text.length - MESSAGE_HEAD - MESSAGE_TAIL
-  return `${text.slice(0, MESSAGE_HEAD)}\n[… ${count(left)} characters left out here; the capsule file has the whole message …]\n${text.slice(text.length - MESSAGE_TAIL)}`
+  if (whole) return text
+  const cut = text.replace(PASTE, (all: string, open: string, body: string, close: string) =>
+    body.length <= PASTE_LIMIT ? all : `${open}${middleCut(body, PASTE_HEAD, PASTE_TAIL, 'this paste')}${close}`)
+  return cut.length <= UNMARKED_LIMIT ? cut : middleCut(cut, UNMARKED_HEAD, UNMARKED_TAIL, 'this message')
+}
+
+// A rough token count: about 4 Latin letters to a token, and fewer for Arabic, Cyrillic and other scripts.
+const cost = (text: string): number => {
+  let wide = 0
+  for (let i = 0; i < text.length; i += 1) if (text.charCodeAt(i) > 0x7f) wide += 1
+  return Math.ceil((text.length - wide) / 4 + wide / 1.5)
 }
 
 const block = (message: TypedMessage, index: number, total: number, withReply: boolean, whole: boolean): string =>
@@ -121,35 +154,36 @@ const intro = (total: number): string =>
     ? `${HEADING}\nnone found in this session.`
     : `${HEADING}\nTyped by the user, word for word, oldest first (${total} message${total === 1 ? '' : 's'}). Text from tasks, other sessions and the app is not in this list. Quote from here; don't reword it.`
 
-const size = (blocks: string[]): number => blocks.reduce((sum, text) => sum + text.length + 2, 0)
+const size = (blocks: string[]): number => blocks.reduce((sum, text) => sum + cost(text) + 1, 0)
 
-/** The list for the agent's answer. When it is too long: first the replies before older, longer messages go, then the middle messages, each with a note. */
-export const wordsPart = (messages: TypedMessage[], limit = TOTAL_LIMIT): string => {
+/** The list for the agent's answer, sized in rough tokens. When it is too long: first the replies before older, longer messages go, then the middle messages, each with a note. */
+export const wordsPart = (messages: TypedMessage[], limit = TOTAL_TOKENS, lastReply = ''): string => {
   const total = messages.length
   const head = intro(total)
-  if (total === 0) return head
-  const room = limit - head.length
+  const end = closing(lastReply, false)
+  if (total === 0) return [head, ...end].join('\n\n')
+  const room = limit - cost(head) - size(end)
   const all = messages.map((message, index) => block(message, index, total, true, false))
-  if (size(all) <= room) return [head, ...all].join('\n\n')
+  if (size(all) <= room) return [head, ...all, ...end].join('\n\n')
 
   const keepsReply = (index: number): boolean => index >= total - WITH_REPLY || messages[index].text.length <= SHORT_ANSWER
   const lean = messages.map((message, index) => block(message, index, total, keepsReply(index), false))
   const note = `(to save space, the agent's reply is shown only for short answers and for the last ${Math.min(WITH_REPLY, total)} messages)`
-  if (size(lean) + note.length <= room) return [head, note, ...lean].join('\n\n')
+  if (size(lean) + cost(note) <= room) return [head, note, ...lean, ...end].join('\n\n')
 
   const first = lean.slice(0, KEEP_FIRST)
   const last: string[] = []
-  let used = size(first) + note.length + 120
+  let used = size(first) + cost(note) + 40
   for (let index = total - 1; index >= KEEP_FIRST; index -= 1) {
-    if (used + lean[index].length + 2 > room && last.length > 0) break
+    if (used + cost(lean[index]) + 1 > room && last.length > 0) break
     last.unshift(lean[index])
-    used += lean[index].length + 2
+    used += cost(lean[index]) + 1
   }
   const left = total - first.length - last.length
   const gap = left > 0 ? [`[… ${left} message${left === 1 ? '' : 's'} from the middle are left out here; the capsule file has all ${total} …]`] : []
-  return [head, note, ...first, ...gap, ...last].join('\n\n')
+  return [head, note, ...first, ...gap, ...last, ...end].join('\n\n')
 }
 
 /** The same list with nothing left out, for the end of the capsule file. */
-export const fullWords = (messages: TypedMessage[]): string =>
-  [intro(messages.length), ...messages.map((message, index) => block(message, index, messages.length, true, true))].join('\n\n')
+export const fullWords = (messages: TypedMessage[], lastReply = ''): string =>
+  [intro(messages.length), ...messages.map((message, index) => block(message, index, messages.length, true, true)), ...closing(lastReply, true)].join('\n\n')

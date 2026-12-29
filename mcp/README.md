@@ -6,7 +6,7 @@ Free and MIT. Made by VULLKI.
 
 ## Tools
 
-- `handoff_capsule`: finds the session file, leaves out your handoff request and the handoff itself, shrinks the rest, saves the capsule, and returns the six key parts of it (where it stopped, final state, open loops, do-not-repeat rules, decisions, key commands and files). It also returns the path where the handoff file should be written. The server does not write the handoff; the agent does.
+- `handoff_capsule`: finds the session file, leaves out your handoff request and the handoff itself, shrinks the rest, saves the capsule, and returns what a handoff is written from: where the session stopped, its key commands and files, every message the user typed (word for word, each with the end of the reply it answered), and the agent's latest reply. What the engine has to guess (final state, open loops, do-not-repeat rules, decisions) stays in the capsule file. It also returns the path where the handoff file should be written. The server does not write the handoff; the agent does.
 - `find_sessions`: lists this project's newest sessions, up to 10, one line each: id, time, and the last message you typed. Use it to pick a session when the id is not known.
 
 ## Install
