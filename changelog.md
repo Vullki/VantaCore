@@ -6,7 +6,7 @@
 > *A handoff is now written from what the user actually typed. The website and the engine do not change.*
 
 ### Status
-- Built on `feat/typed-messages` from MCP server 1.0.0. Pull request open, not merged. The website and the engine do not change, so VantaCore stays at 4.9.2.
+- Built on `feat/typed-messages` from MCP server 1.0.0, PR #14, merged into `main` on 2026-12-31. The website and the engine do not change, so VantaCore stays at 4.9.2.
 
 ### Added
 - **The user's own messages.** `handoff_capsule` returns every message the user typed, word for word and oldest first, each with the end of the reply it answered, and then the agent's latest reply. The capsule file ends with the full list.
