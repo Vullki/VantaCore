@@ -42,12 +42,15 @@ It prints the outside imports and then `absent` for each of the three words. For
 ## Limits
 
 - Claude Code sessions only, for now.
+- Who typed a line is read from marks that recent versions of Claude Code write into the session file. An older session file, or one from a headless run, may not have them. There a note written by the app can be listed as a user message.
+- Your typed messages are never shortened. A long paste inside one is, in the answer, with a note; the capsule file has all of it. When the list is too long for one answer, the replies before older, longer messages go first, then the middle messages, each with a note.
+- After a plugin or server update, a session that is already open keeps the server it started with until that server process ends. A new session starts the new one.
 - A very short session gets no capsule, because there is nothing to shrink. The answer still says where to save the handoff, and the agent writes it from the conversation.
 - Without a session id, the server uses the session of this project that was written in the last 10 minutes and has your handoff request among its last messages. When two match, or none does, it stops, lists the sessions with their times, and tells the agent to ask you which one. It does not pick.
 
 ## Feedback
 
-- [Send feedback](https://vullki.com/feedback/?tool=vantacore&v=1.0.0)
+- [Send feedback](https://vullki.com/feedback/?tool=vantacore&v=1.1.0)
 - [GitHub issues](https://github.com/Vullki/VantaCore/issues)
 - contact@vullki.com
 
