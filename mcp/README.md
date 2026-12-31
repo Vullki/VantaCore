@@ -11,7 +11,22 @@ Free and MIT. Made by VULLKI.
 
 ## Install
 
-The npm package (`npx -y vantacore-mcp`) is not published yet. Today you install from source. You need Node 22 or newer. Claude Code users can install the [HANDOFF plugin](https://github.com/Vullki/handoff) instead, which carries this server.
+You need Node 22 or newer. The server is one npm package, and an agent starts it with one command:
+
+```bash
+npx -y vantacore-mcp
+```
+
+Give that command to any agent that can start a local MCP server. In Claude Code and in Codex:
+
+```bash
+claude mcp add --scope user vantacore -- npx -y vantacore-mcp
+codex mcp add vantacore -- npx -y vantacore-mcp
+```
+
+In Claude Code, `--scope user` puts the server in every project, and it works on the project Claude Code was opened in (`CLAUDE_PROJECT_DIR`, or the folder it was started in). Claude Code users can install the [HANDOFF plugin](https://github.com/Vullki/handoff) instead, which carries this server and the skill that uses it.
+
+### From source
 
 ```bash
 git clone https://github.com/Vullki/VantaCore.git
@@ -21,17 +36,7 @@ npm run build
 claude mcp add --scope user vantacore -- node /full/path/to/VantaCore/mcp/dist/vantacore-mcp.mjs
 ```
 
-`npm run build` writes two files into `mcp/dist/`: `vantacore-mcp.mjs` (the whole server in one file) and `THIRD_PARTY_LICENSES.txt`. The file runs with plain `node` and needs no `node_modules`.
-
-With `--scope user` the server is there in every project, and it works on the project Claude Code was opened in (`CLAUDE_PROJECT_DIR`, or the folder it was started in).
-
-In Codex, the same file is added with:
-
-```bash
-codex mcp add vantacore -- node /full/path/to/VantaCore/mcp/dist/vantacore-mcp.mjs
-```
-
-Any other agent that can start a local MCP server takes the same command: `node` and the full path of the built file.
+`npm run build` writes two files into `mcp/dist/`: `vantacore-mcp.mjs` (the whole server in one file) and `THIRD_PARTY_LICENSES.txt`. The file runs with plain `node` and needs no `node_modules`. The npm package holds that same file.
 
 ## Nothing leaves your machine
 
@@ -40,7 +45,7 @@ Any other agent that can start a local MCP server takes the same command: `node`
 - **It writes** the capsule file. In the default `.handoff/` folder of your project it also makes a `.gitignore` with the line `*`, so the files stay out of git. That rule covers git only: a tool that uploads the whole project folder would still take `.handoff/` along. In a folder you name, nothing keeps the files out of git, and the answer says so. Nothing is overwritten: a second handoff gets a new name.
 - **It sends nothing.** There is no network code and no telemetry. The bundle also holds a few packages the MCP SDK carries inside its own files; `THIRD_PARTY_LICENSES.txt` lists them. The build fails if the bundle holds `fetch(`, `WebSocket` or `child_process`, or imports anything but `node:fs`, `node:os`, `node:path`, `node:process`, `node:url` and `node:zlib` (which unpacks Codex's packed session files). To read OpenCode's database it asks Node for its built-in SQLite module when it is needed; nothing is downloaded.
 
-Check it yourself on the built file. Run it from the `mcp` folder, where the install steps above end. This line works in Bash, PowerShell and cmd, on Windows, macOS and Linux:
+Check it yourself on the built file. Run it from the `mcp` folder, where the steps under "From source" end. This line works in Bash, PowerShell and cmd, on Windows, macOS and Linux:
 
 ```
 node -e "const t=require('fs').readFileSync(process.argv[1],'utf8');console.log('imports:',[...new Set([...t.matchAll(/from\s*[\x22'](node:[a-z_/]+)[\x22']/g)].map(m=>m[1]))].join(' '));for(const w of ['fetch(','WebSocket','child_process'])console.log(w,t.includes(w)?'FOUND':'absent')" dist/vantacore-mcp.mjs

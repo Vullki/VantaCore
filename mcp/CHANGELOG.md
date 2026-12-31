@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 -- Unreleased
+## 1.2.0 -- 2026-12-31
 
 Not only Claude Code: the server reads other agents' sessions too.
 
@@ -12,7 +12,9 @@ Not only Claude Code: the server reads other agents' sessions too.
 - A Claude Code session wins when another agent has a session with the same id.
 - The bundle may now import `node:zlib`, to unpack Codex's files. OpenCode's database is read with Node's built-in SQLite module, asked for only when needed.
 
-## 1.1.0 -- Unreleased
+- First version on npm: `npx -y vantacore-mcp`.
+
+## 1.1.0 -- Not on npm
 
 The handoff is written from the user's own words.
 
@@ -23,7 +25,7 @@ The handoff is written from the user's own words.
 - An answer the user gives to the handoff's own question (which session, which folder) is shown with that question.
 - `find_sessions` shows the last message the user typed, not a note from the app. A handoff request is found among the last three typed messages even when app notes follow it.
 
-## 1.0.0 -- Unreleased
+## 1.0.0 -- Not on npm
 
 First version. Built from VantaCore engine 4.9.2.
 
