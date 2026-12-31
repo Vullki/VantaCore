@@ -48,7 +48,7 @@ const parse = (line: string): Json | undefined => {
  * True when the user typed this line. A line marked as coming from a task, another session or the app is not theirs,
  * whatever it says. A line with no mark at all (older Claude Code) is left to the reader, as before.
  */
-const typedByUser = (entry: Json): boolean => {
+export const typedByUser = (entry: Json): boolean => {
   if (entry.type === 'attachment') return true // the reader only takes a queued message that carries humanTurn
   const kind = isObject(entry.origin) ? entry.origin.kind : entry.origin
   if (typeof kind === 'string') return kind === 'human'
@@ -81,20 +81,32 @@ const tail = (reply: string): string => {
   return `… ${cut.slice(cut.indexOf(' ') + 1)}`
 }
 
-/** Every message the user typed, oldest first, and the agent's latest reply after the last of them ('' when there is none). */
-export const readWords = (lines: string[]): { messages: TypedMessage[]; lastReply: string } => {
+/**
+ * Every message the user typed, oldest first, and the agent's latest reply after the last of them ('' when there is none).
+ * `leftOut` holds the lines of the handoff itself (the request and the talk about it). The request is not listed and that
+ * talk is not where the work stopped, but an answer the user gave to it is still shown with the question it answered.
+ */
+export const readWords = (lines: string[], leftOut: ReadonlySet<number> = new Set()): { messages: TypedMessage[]; lastReply: string } => {
   const found: TypedMessage[] = []
   const queued = new Set<string>()
-  let reply = ''
-  for (const line of lines) {
+  let reply = '' // what the agent said last, handoff talk included
+  let closing = '' // what it said last about the work
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]
     if (!line.includes('"user"') && !line.includes('"assistant"') && !line.includes('queued_command')) continue
     const entry = parse(line)
     if (!entry || entry.isSidechain === true) continue
+    const handoffTalk = leftOut.has(index)
     if (entry.type === 'assistant') {
       queued.clear() // a message is delivered again only before the agent's next turn
-      reply = prose(entry) || reply
+      const said = prose(entry)
+      if (said) {
+        reply = said
+        if (!handoffTalk) closing = said
+      }
       continue
     }
+    if (handoffTalk) continue // the handoff request itself
     if ((entry.type !== 'user' && entry.type !== 'attachment') || !typedByUser(entry)) continue
     const content = isObject(entry.message) ? entry.message.content : undefined
     if (Array.isArray(content) && content.some((block) => isObject(block) && block.type === 'tool_result')) continue
@@ -105,8 +117,9 @@ export const readWords = (lines: string[]): { messages: TypedMessage[]; lastRepl
     else if (queued.delete(text)) continue
     found.push({ time: localTime(entry.timestamp), text, answering: tail(reply) })
     reply = '' // a second message in a row answers nothing new
+    closing = ''
   }
-  return { messages: found, lastReply: reply }
+  return { messages: found, lastReply: closing }
 }
 
 /** Every message the user typed, oldest first. A message sent while the agent was busy is listed once. */

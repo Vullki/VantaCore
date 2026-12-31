@@ -3,6 +3,7 @@
 
 import { claudeCodeJsonlToTranscript } from '../../frontend/src/engine/readers/claudeCodeJsonl.ts'
 import { redactSecrets } from '../../frontend/src/engine/redact.ts'
+import { typedByUser } from './words.ts'
 
 export interface HumanTurn {
   line: number // index into the session lines
@@ -55,7 +56,10 @@ export const lastHumanTurns = (lines: string[], limit: number): HumanTurn[] => {
     const typed = typedCommand(lines[index])
     if (typed) { turns.push({ ...typed, line: index }); continue }
     const { transcript, stats } = claudeCodeJsonlToTranscript(lines[index])
-    if (stats.userTurns === 1) turns.push({ line: index, text: transcript.slice(USER_PREFIX.length), queued: parse(lines[index])?.type === 'attachment' })
+    if (stats.userTurns !== 1) continue
+    const entry = parse(lines[index])
+    if (entry && !typedByUser(entry)) continue // a note from the app, a task or another session, whatever it says
+    turns.push({ line: index, text: transcript.slice(USER_PREFIX.length), queued: entry?.type === 'attachment' })
   }
   return turns
 }
@@ -98,16 +102,18 @@ const isHandoffCall = (line: string): boolean => {
  * Removes the handoff request, and the handoff itself: every handoff call after it, up to the next user message.
  * What follows a typed request is the handoff too; after a queued one the agent first finishes its work, and that stays.
  */
-export const leaveOutRequest = (lines: string[], message: string): { lines: string[]; found: boolean } => {
+export const leaveOutRequest = (lines: string[], message: string): { lines: string[]; found: boolean; removed: Set<number> } => {
   const turns = lastHumanTurns(lines, LOOKBACK)
   const request = findRequest(turns, message)
-  if (!request) return { lines, found: false }
+  if (!request) return { lines, found: false, removed: new Set() }
   const newer = new Set(turns.slice(0, turns.indexOf(request)).map((turn) => turn.line)) // user messages after it always stay
+  const removed = new Set<number>([request.line]) // by their place in `lines`, for readers that still want the whole file
   let cutting = !request.queued
   const after = lines.slice(request.line + 1).filter((line, index) => {
     if (newer.has(request.line + 1 + index)) cutting = false
     else if (!cutting) cutting = isHandoffCall(line)
+    if (cutting) removed.add(request.line + 1 + index)
     return !cutting
   })
-  return { lines: [...lines.slice(0, request.line), ...after], found: true }
+  return { lines: [...lines.slice(0, request.line), ...after], found: true, removed }
 }

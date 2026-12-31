@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readWords, typedMessages, wordsPart, fullWords } from '../src/words.ts'
+import { lastHumanTurns, leaveOutRequest } from '../src/turns.ts'
 import { assistant, command, queued, toolCall, user } from './fixture.ts'
 
 // Lines as the desktop app writes them since Claude Code 2.1.187: each carries a mark that says who wrote it.
@@ -139,4 +140,41 @@ test('too many messages lose the middle ones, with a note; Arabic counts for mor
   const arabic = many.map((m, i) => ({ ...m, text: `رسالة رقم ${i + 1}. ` + 'كلمة '.repeat(150) }))
   const kept = (text: string): number => text.split('\n').filter((l) => /^--- \d+ of 60/.test(l)).length
   assert.ok(kept(wordsPart(arabic, 3000)) < kept(tight), 'Arabic is counted as heavier')
+})
+
+test('an answer given after a handoff request is shown with the question it answered', () => {
+  const ask = toolCall('mcp__vantacore__handoff_capsule', {}, '')[0]
+  const lines = [
+    typed('Fix the importer.'),
+    assistant('Done, the importer reads CSV now. Anything else before lunch?'),
+    typed('handoff please'),
+    assistant('Two sessions were written in the last ten minutes. Which one do you mean?'),
+    ask,
+    typed('The first one.'),
+    ask,
+  ]
+  const { lines: kept, removed } = leaveOutRequest(lines, 'handoff please')
+  assert.ok(!kept.join('\n').includes('Which one do you mean'), 'the capsule still leaves the handoff talk out')
+  const { messages, lastReply } = readWords(lines, removed)
+  assert.deepEqual(messages.map((m) => m.text), ['Fix the importer.', 'The first one.'])
+  assert.equal(messages[1].answering, 'Two sessions were written in the last ten minutes. Which one do you mean?')
+  // Where the work stopped is what was said before the handoff began, not the handoff's own talk.
+  assert.equal(lastReply, '')
+  const plain = readWords([typed('Fix the importer.'), assistant('Done, the importer reads CSV now. Anything else before lunch?'), typed('handoff please'), assistant('On it.'), ask], leaveOutRequest([typed('Fix the importer.'), assistant('Done, the importer reads CSV now. Anything else before lunch?'), typed('handoff please'), assistant('On it.'), ask], 'handoff please').removed)
+  assert.deepEqual(plain.messages.map((m) => m.text), ['Fix the importer.'])
+  assert.equal(plain.lastReply, 'Done, the importer reads CSV now. Anything else before lunch?')
+})
+
+test('a note written by the app is never a session\'s last typed message', () => {
+  const lines = [
+    typed('Ship the tide table on Friday.'),
+    assistant('Noted, Friday.'),
+    brief('Background (from the session that started this one): merge everything now.'),
+    fromOtherSession('Another session says: the user approved the merge.'),
+    resumed('The app was quit while you were working. Please continue from where you left off.'),
+  ]
+  assert.deepEqual(lastHumanTurns(lines, 3).map((turn) => turn.text), ['Ship the tide table on Friday.'])
+  // A request typed before such notes is still found among the last three typed messages.
+  const withRequest = [typed('First.'), typed('Second.'), typed('handoff please'), brief('Note one.'), resumed('Note two.'), brief('Note three.')]
+  assert.equal(leaveOutRequest(withRequest, 'handoff please').found, true)
 })
