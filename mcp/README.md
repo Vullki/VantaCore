@@ -66,7 +66,7 @@ It prints the outside imports and then `absent` for each of the three words. For
 
 ## Feedback
 
-- [Send feedback](https://vullki.com/feedback/?tool=vantacore&v=1.2.0)
+- [Send feedback](https://vullki.com/feedback/?tool=vantacore&v=1.2.1)
 - [GitHub issues](https://github.com/Vullki/VantaCore/issues)
 - contact@vullki.com
 
