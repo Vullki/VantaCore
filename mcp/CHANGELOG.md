@@ -1,6 +1,20 @@
 # Changelog
 
-## 1.1.0 -- Unreleased
+## 1.2.0 -- 2026-12-31
+
+Not only Claude Code: the server reads other agents' sessions too.
+
+- `handoff_capsule` and `find_sessions` now read Codex, Kilo Code and OpenCode sessions, each from the agent's own folder. A session is found by its id, by its file path, or as the one written in the last 10 minutes that holds the request.
+- What the user typed is taken from each agent's own record of it, never from the wording: Codex's record of each sent message, Kilo Code's chat list, OpenCode's own text parts. Text those apps add in the user's place is not listed as the user's.
+- Packed Codex session files (`.jsonl.zst`) are read. A message Codex writes twice around a compaction is listed once.
+- A running Codex session is found by the time of its last line, because Codex can leave the file itself showing an older time.
+- The answer names the agent when it is not Claude Code: `session: <id> (Codex, …)`.
+- A Claude Code session wins when another agent has a session with the same id.
+- The bundle may now import `node:zlib`, to unpack Codex's files. OpenCode's database is read with Node's built-in SQLite module, asked for only when needed.
+
+- First version on npm: `npx -y vantacore-mcp`.
+
+## 1.1.0 -- Not on npm
 
 The handoff is written from the user's own words.
 
@@ -11,7 +25,7 @@ The handoff is written from the user's own words.
 - An answer the user gives to the handoff's own question (which session, which folder) is shown with that question.
 - `find_sessions` shows the last message the user typed, not a note from the app. A handoff request is found among the last three typed messages even when app notes follow it.
 
-## 1.0.0 -- Unreleased
+## 1.0.0 -- Not on npm
 
 First version. Built from VantaCore engine 4.9.2.
 

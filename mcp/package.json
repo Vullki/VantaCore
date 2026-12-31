@@ -1,7 +1,8 @@
 {
   "name": "vantacore-mcp",
-  "version": "1.1.0",
-  "description": "Local MCP server that runs the VantaCore engine on a Claude Code session file.",
+  "version": "1.2.0",
+  "description": "Local MCP server that shrinks a coding agent's session (Claude Code, Codex, Kilo Code, OpenCode) into a capsule for a handoff.",
+  "keywords": ["mcp", "mcp-server", "handoff", "session", "context", "claude-code", "codex", "kilo-code", "opencode"],
   "type": "module",
   "license": "MIT",
   "author": "VULLKI",

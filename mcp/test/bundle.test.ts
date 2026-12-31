@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test'
 import { build, checkBundleText, checkMetafile, makeNotices } from '../scripts/build.mjs'
 import { projectSlug } from '../src/sessions.ts'
 
-const ALLOWED = ['node:fs', 'node:os', 'node:path', 'node:process', 'node:url']
+const ALLOWED = ['node:fs', 'node:os', 'node:path', 'node:process', 'node:url', 'node:zlib']
 
 const temp = mkdtempSync(join(tmpdir(), 'vantacore-mcp-bundle-'))
 const children: ChildProcess[] = []
@@ -40,7 +40,7 @@ test('the bundle starts with a node shebang', () => {
   assert.equal(readFileSync(bundlePath, 'utf8').split('\n')[0], '#!/usr/bin/env node')
 })
 
-test('the outside imports are a subset of the five allowed modules', () => {
+test('the outside imports are a subset of the allowed modules', () => {
   const outside = new Set<string>()
   for (const output of Object.values(metafile.outputs)) for (const item of output.imports) if (item.external) outside.add(item.path)
   assert.ok(outside.size > 0)
@@ -128,8 +128,15 @@ test('the check line in the README works from the mcp folder, as written', () =>
   assert.ok(!run.stdout.includes('FOUND'))
 })
 
-test('the claude mcp add line is for every project and points at the built file in mcp/dist', () => {
-  const line = readme.find((l) => l.startsWith('claude mcp add'))!
+test('the one-line installs name the package as package.json does', () => {
+  const name = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')).name
+  assert.ok(readme.includes(`npx -y ${name}`))
+  assert.ok(readme.includes(`claude mcp add --scope user vantacore -- npx -y ${name}`))
+  assert.ok(readme.includes(`codex mcp add vantacore -- npx -y ${name}`))
+})
+
+test('the claude mcp add line for a build from source is for every project and points at the built file in mcp/dist', () => {
+  const line = readme.find((l) => l.startsWith('claude mcp add') && l.includes('/dist/'))!
   assert.ok(line, 'no claude mcp add line in the README')
   assert.ok(line.startsWith('claude mcp add --scope user vantacore -- node '), line)
   assert.ok(line.endsWith('/VantaCore/mcp/dist/vantacore-mcp.mjs'), line)

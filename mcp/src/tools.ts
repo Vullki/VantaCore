@@ -1,10 +1,11 @@
 // The two tools as plain functions that return text. main.ts only registers them.
 
-import { statSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { makeCapsule, keyParts } from './capsule.ts'
 import { OTHER_FOLDER, prepareOutput } from './output.ts'
-import { listSessions, projectsRoot, readLines, resolveSession, SessionError, sessionLines } from './sessions.ts'
+import { listSessions, listStoreSessions, projectsRoot, readLines, resolveSession, SessionError, sessionLines } from './sessions.ts'
+import { otherStores, type Store } from './stores.ts'
 import { leaveOutRequest } from './turns.ts'
 import { fullWords, readWords, wordsPart } from './words.ts'
 
@@ -12,6 +13,7 @@ export interface Context {
   env: NodeJS.ProcessEnv
   projectDir: string // CLAUDE_PROJECT_DIR, else the working folder
   now: Date
+  stores?: Store[] // the other agents' session stores; left out, they are found from the environment
 }
 
 const MB = 1024 * 1024
@@ -19,30 +21,32 @@ const TOO_SHORT = "Write the handoff from what you know of the conversation, and
 
 /** This project's newest sessions, newest first, one line each. */
 export const findSessions = (ctx: Context): string => {
-  const sessions = listSessions(projectsRoot(ctx.env), ctx.projectDir)
-  return sessions.length === 0 ? `No Claude Code sessions were found for ${ctx.projectDir}. Ask the user for the session file.` : sessionLines(sessions)
+  const sessions = [...listSessions(projectsRoot(ctx.env), ctx.projectDir), ...listStoreSessions(ctx.stores ?? otherStores(ctx.env), ctx.projectDir)]
+    .sort((a, b) => b.modified.getTime() - a.modified.getTime()).slice(0, 10)
+  return sessions.length === 0 ? `No sessions were found for ${ctx.projectDir}. Ask the user for the session file.` : sessionLines(sessions)
 }
 
 export const handoffCapsule = async (
   args: { session?: string; handoff_request: string; only_handoff?: boolean; output_dir?: string },
   ctx: Context,
 ): Promise<string> => {
-  const info = resolveSession({ ref: args.session, message: args.handoff_request, root: projectsRoot(ctx.env), projectDir: ctx.projectDir, now: ctx.now })
-  const all = readLines(info.path)
+  const info = resolveSession({ ref: args.session, message: args.handoff_request, root: projectsRoot(ctx.env), projectDir: ctx.projectDir, now: ctx.now, stores: ctx.stores ?? otherStores(ctx.env) })
+  const all = info.lines ?? readLines(info.path)
+  const agent = info.harness ? `${info.harness}, ` : ''
   const keep = args.only_handoff === false
   const { lines, found, removed } = keep ? { lines: all, found: false, removed: new Set<number>() } : leaveOutRequest(all, args.handoff_request)
 
   const started = performance.now()
   const result = await makeCapsule(lines.join('\n'))
   const ms = Math.round(performance.now() - started)
-  const size = (statSync(info.path).size / MB).toFixed(1)
+  const size = (info.bytes / MB).toFixed(1)
 
   // Only now is anything made on disk, so a call that fails leaves nothing behind.
   const out = prepareOutput({ dir: args.output_dir, projectDir: ctx.projectDir, now: ctx.now })
   const git = `kept out of git: ${out.ignored ? 'yes' : 'not by HANDOFF, check this folder'}`
   const words = readWords(all, removed) // the whole file: the request is not listed, but an answer to the handoff's own question keeps that question
   if (!result) {
-    return ['capsule: none, this session is too short to shrink', `write the handoff to: ${out.handoffPath}`, `session: ${info.id} (${size} MB)`, git, '', TOO_SHORT].join('\n')
+    return ['capsule: none, this session is too short to shrink', `write the handoff to: ${out.handoffPath}`, `session: ${info.id} (${agent}${size} MB)`, git, '', TOO_SHORT].join('\n')
   }
   try {
     // The file ends with every typed message in full; the answer below carries the list cut to size.
@@ -55,7 +59,7 @@ export const handoffCapsule = async (
   return [
     `capsule: ${out.capsulePath}`,
     `write the handoff to: ${out.handoffPath}`,
-    `session: ${info.id} (${size} MB, shrunk to ${result.compressed.length} characters in ${ms} ms)`,
+    `session: ${info.id} (${agent}${size} MB, shrunk to ${result.compressed.length} characters in ${ms} ms)`,
     `handoff request: ${request}`,
     git,
     '',

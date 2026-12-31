@@ -20,7 +20,7 @@ const main = join(import.meta.dirname, '..', 'src', 'main.ts')
 
 const start = (o: { cwd?: string; projectDir?: string } = {}) => {
   const child = spawn(process.execPath, ['--experimental-strip-types', main], {
-    env: { ...process.env, CLAUDE_CONFIG_DIR: join(temp, 'claude'), CLAUDE_PROJECT_DIR: o.projectDir ?? projectDir },
+    env: { ...process.env, CLAUDE_CONFIG_DIR: join(temp, 'claude'), CODEX_HOME: join(temp, 'no-codex'), HOME: join(temp, 'no-home'), USERPROFILE: join(temp, 'no-home'), XDG_DATA_HOME: join(temp, 'no-data'), XDG_CONFIG_HOME: join(temp, 'no-config'), CLAUDE_PROJECT_DIR: o.projectDir ?? projectDir },
     cwd: o.cwd,
     stdio: ['pipe', 'pipe', 'pipe'],
   })
@@ -67,8 +67,8 @@ test('two tools are listed, with their exact descriptions and hints', async () =
   assert.deepEqual(tools.map((t) => t.name).sort(), ['find_sessions', 'handoff_capsule'])
   const handoff = tools.find((t) => t.name === 'handoff_capsule')!
   const find = tools.find((t) => t.name === 'find_sessions')!
-  assert.equal(handoff.description, 'Shrinks a Claude Code session file into a VantaCore capsule on this machine, saves it, and returns the parts needed to write a handoff. Use it instead of reading the session file.')
-  assert.equal(find.description, "Lists this project's newest Claude Code sessions with the last user message of each, to pick one when the session id is unknown.")
+  assert.equal(handoff.description, 'Shrinks the session file of a coding agent (Claude Code, Codex, Kilo Code or OpenCode) into a VantaCore capsule on this machine, saves it, and returns the parts needed to write a handoff. Use it instead of reading the session file.')
+  assert.equal(find.description, "Lists this project's newest sessions with the last user message of each, to pick one when the session id is unknown.")
   assert.deepEqual(Object.keys(handoff.inputSchema.properties).sort(), ['handoff_request', 'only_handoff', 'output_dir', 'session'])
   assert.deepEqual(handoff.inputSchema.required, ['handoff_request'])
   assert.equal(handoff.inputSchema.properties.handoff_request.description, "The user message that asked for the handoff, or said yes to it, word for word. The first 300 characters are enough. When you call again, pass the same one, not the user's answer.")
