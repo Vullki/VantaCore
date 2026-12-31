@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1 -- 2026-12-31
+
+- The package names itself for the MCP Registry: `net.vantacore/vantacore-mcp`. Nothing else changes.
+
 ## 1.2.0 -- 2026-12-31
 
 Not only Claude Code: the server reads other agents' sessions too.

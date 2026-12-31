@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "net.vantacore/vantacore-mcp",
+  "title": "VantaCore MCP",
+  "description": "Shrinks a coding agent's session into a capsule for a handoff, on your machine. No AI, no network.",
+  "repository": {
+    "url": "https://github.com/Vullki/VantaCore",
+    "source": "github",
+    "subfolder": "mcp"
+  },
+  "websiteUrl": "https://vantacore.net",
+  "version": "1.2.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "vantacore-mcp",
+      "version": "1.2.1",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
