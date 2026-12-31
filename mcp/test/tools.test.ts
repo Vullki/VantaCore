@@ -26,7 +26,7 @@ const many = (from: number, to: number): string => Array.from({ length: to - fro
 const projectDir = join(temp, 'work', 'tide-table')
 const emptyDir = join(temp, 'work', 'quiet')
 const env = { CLAUDE_CONFIG_DIR: join(temp, 'claude') }
-const ctx: Context = { env, projectDir, now: new Date(2026, 11, 22, 9, 5) }
+const ctx: Context = { env, projectDir, now: new Date(2026, 11, 22, 9, 5), stores: [] } // no other agent's store: these tests are about Claude Code sessions
 const folder = join(env.CLAUDE_CONFIG_DIR, 'projects', projectSlug(projectDir))
 const handoffDir = join(projectDir, '.handoff')
 mkdirSync(folder, { recursive: true })
@@ -253,7 +253,7 @@ test('without an id, the one live session with this request is used', async () =
   const home = join(env.CLAUDE_CONFIG_DIR, 'projects', projectSlug(dir))
   mkdirSync(home, { recursive: true })
   writeFileSync(join(home, `${ID}.jsonl`), session(...work(), user('handoff'), assistant('On it.')).join('\n') + '\n')
-  const out = await handoffCapsule({ handoff_request: 'handoff' }, { env, projectDir: dir, now: new Date() })
+  const out = await handoffCapsule({ handoff_request: 'handoff' }, { env, projectDir: dir, now: new Date(), stores: [] })
   assert.ok(out.includes(`\nsession: ${ID} (`))
   assert.match(out, /\nhandoff request: left out\n/)
 })

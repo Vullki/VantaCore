@@ -8,10 +8,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-export const ALLOWED_IMPORTS = ['node:fs', 'node:os', 'node:path', 'node:process', 'node:url']
+export const ALLOWED_IMPORTS = ['node:fs', 'node:os', 'node:path', 'node:process', 'node:url', 'node:zlib'] // zlib unpacks Codex's packed session files; it reaches nothing outside the machine
 const FORBIDDEN_TEXT = ['fetch(', 'WebSocket', 'child_process']
 
-/** Throws when the bundle imports a module outside the allowed five. */
+/** Throws when the bundle imports a module outside the allowed ones. */
 export const checkMetafile = (metafile) => {
   const bad = new Set()
   for (const output of Object.values(metafile.outputs)) {

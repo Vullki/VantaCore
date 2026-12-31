@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test'
 import { build, checkBundleText, checkMetafile, makeNotices } from '../scripts/build.mjs'
 import { projectSlug } from '../src/sessions.ts'
 
-const ALLOWED = ['node:fs', 'node:os', 'node:path', 'node:process', 'node:url']
+const ALLOWED = ['node:fs', 'node:os', 'node:path', 'node:process', 'node:url', 'node:zlib']
 
 const temp = mkdtempSync(join(tmpdir(), 'vantacore-mcp-bundle-'))
 const children: ChildProcess[] = []
@@ -40,7 +40,7 @@ test('the bundle starts with a node shebang', () => {
   assert.equal(readFileSync(bundlePath, 'utf8').split('\n')[0], '#!/usr/bin/env node')
 })
 
-test('the outside imports are a subset of the five allowed modules', () => {
+test('the outside imports are a subset of the allowed modules', () => {
   const outside = new Set<string>()
   for (const output of Object.values(metafile.outputs)) for (const item of output.imports) if (item.external) outside.add(item.path)
   assert.ok(outside.size > 0)
