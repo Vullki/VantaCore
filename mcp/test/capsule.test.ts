@@ -21,19 +21,23 @@ const sampleSession = session(
   assistant('Will do. Stopped with the chart offset still open. ' + filler(14)),
 ).join('\n')
 
-const HEADS = ['## WHERE IT STOPPED', '## CURRENT FINAL STATE', '## OPEN LOOPS / NEXT ACTIONS',
-  '## DO NOT REPEAT / DO NOT CHANGE', '## DECISION LOG', '## KEY COMMANDS / FILES / ARTIFACTS']
+const HEADS = ['## WHERE IT STOPPED', '## KEY COMMANDS / FILES / ARTIFACTS']
+const GUESSED = ['## CURRENT FINAL STATE', '## OPEN LOOPS / NEXT ACTIONS', '## DO NOT REPEAT / DO NOT CHANGE', '## DECISION LOG']
 
-test('key parts: six sections in capsule order, no clusters, no dictionary', async () => {
+test('key parts: the two sections read straight off the session; the guessed ones stay in the capsule', async () => {
   const { compressed } = (await makeCapsule(sampleSession))!
-  const heads = keyParts(compressed).split('\n').filter((l) => l.startsWith('## '))
-  assert.deepEqual(heads, HEADS)
+  const parts = keyParts(compressed)
+  assert.deepEqual(parts.split('\n').filter((l) => l.startsWith('## ')), HEADS)
+  for (const head of GUESSED) {
+    assert.ok(compressed.includes(`${head}\n`), `the capsule keeps ${head}`)
+    assert.ok(!parts.includes(head), `the key parts leave out ${head}`)
+  }
 })
 
 test('a section the capsule does not have is left out', () => {
   const capsule = '## WHERE IT STOPPED\nlast user message:\nhi\n\n## DECISION LOG\n- chose CSV\n\n## [CLUSTER-1: x]\n- noise\n'
   const heads = keyParts(capsule).split('\n').filter((l) => l.startsWith('## '))
-  assert.deepEqual(heads, ['## WHERE IT STOPPED', '## DECISION LOG'])
+  assert.deepEqual(heads, ['## WHERE IT STOPPED']) // no key commands section in this capsule, and a decision log is not a key part
 })
 
 const longCapsule = '## WHERE IT STOPPED\n' + Array.from({ length: 200 }, (_, i) => `- line number ${i} with some words`).join('\n') + '\n'

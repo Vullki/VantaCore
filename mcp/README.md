@@ -6,7 +6,7 @@ Free and MIT. Made by VULLKI.
 
 ## Tools
 
-- `handoff_capsule`: finds the session file, leaves out your handoff request and the handoff itself, shrinks the rest, saves the capsule, and returns the six key parts of it (where it stopped, final state, open loops, do-not-repeat rules, decisions, key commands and files). It also returns the path where the handoff file should be written. The server does not write the handoff; the agent does.
+- `handoff_capsule`: finds the session file, leaves out your handoff request and the handoff itself, shrinks the rest, saves the capsule, and returns what a handoff is written from: where the session stopped, its key commands and files, every message the user typed (word for word, each with the end of the reply it answered), and the agent's latest reply. What the engine has to guess (final state, open loops, do-not-repeat rules, decisions) stays in the capsule file. It also returns the path where the handoff file should be written. The server does not write the handoff; the agent does.
 - `find_sessions`: lists this project's newest sessions, up to 10, one line each: id, time, and the last message you typed. Use it to pick a session when the id is not known.
 
 ## Install
@@ -42,12 +42,15 @@ It prints the outside imports and then `absent` for each of the three words. For
 ## Limits
 
 - Claude Code sessions only, for now.
+- Who typed a line is read from marks that recent versions of Claude Code write into the session file. An older session file, or one from a headless run, may not have them. There a note written by the app can be listed as a user message.
+- Your typed messages are never shortened. A long paste inside one is, in the answer, with a note; the capsule file has all of it. When the list is too long for one answer, the replies before older, longer messages go first, then the middle messages, each with a note.
+- After a plugin or server update, a session that is already open keeps the server it started with until that server process ends. A new session starts the new one.
 - A very short session gets no capsule, because there is nothing to shrink. The answer still says where to save the handoff, and the agent writes it from the conversation.
 - Without a session id, the server uses the session of this project that was written in the last 10 minutes and has your handoff request among its last messages. When two match, or none does, it stops, lists the sessions with their times, and tells the agent to ask you which one. It does not pick.
 
 ## Feedback
 
-- [Send feedback](https://vullki.com/feedback/?tool=vantacore&v=1.0.0)
+- [Send feedback](https://vullki.com/feedback/?tool=vantacore&v=1.1.0)
 - [GitHub issues](https://github.com/Vullki/VantaCore/issues)
 - contact@vullki.com
 

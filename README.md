@@ -61,7 +61,7 @@ It is not a generic summarizer or text shortener. The goal is continuity: help t
 
 ## MCP Server
 
-`mcp/` holds a small local MCP server that runs the engine on a Claude Code session file and returns the key parts of the capsule. It has no network code, and it is free and MIT. See [mcp/README.md](mcp/README.md).
+`mcp/` holds a small local MCP server that runs the engine on a Claude Code session file and returns what a handoff is written from: where the session stopped and every message the user typed, word for word. It has no network code, and it is free and MIT. See [mcp/README.md](mcp/README.md).
 
 ---
 

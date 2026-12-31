@@ -2,6 +2,27 @@
 
 ---
 
+## [MCP server 1.1.0] -- 2026-12-31 -- THE USER'S OWN WORDS
+> *A handoff is now written from what the user actually typed. The website and the engine do not change.*
+
+### Status
+- Built on `feat/typed-messages` from MCP server 1.0.0, PR #14, merged into `main` on 2026-12-31. The website and the engine do not change, so VantaCore stays at 4.9.2.
+
+### Added
+- **The user's own messages.** `handoff_capsule` returns every message the user typed, word for word and oldest first, each with the end of the reply it answered, and then the agent's latest reply. The capsule file ends with the full list.
+- **Read from the file's marks, not from words.** Who typed a line comes from the marks Claude Code writes on it, so it works the same in any language. Notes from the app, from tasks and from other sessions are never listed as the user's.
+
+### Changed
+- **Only what is read off the session is handed over.** The answer carries where the session stopped and its key commands and files. The sections the engine has to guess (final state, open loops, do-not-repeat rules, decisions) stay in the capsule file.
+- **A typed message is never shortened.** Only a long paste inside one is, with a note.
+- **`find_sessions`** shows the last message the user typed, and a handoff request is found even when app notes follow it.
+
+### Known limits
+- Older session files, and headless runs, may carry no marks. There a note from the app can still be listed as a user message.
+- After an update, a session that is already open keeps the server it started with until that server process ends.
+
+---
+
 ## [MCP server 1.0.0] -- 2026-12-22 -- THE CAPSULE, ON A SESSION FILE
 > *A small local MCP server runs the VantaCore engine on a Claude Code session file. The website and the engine do not change.*
 

@@ -1,6 +1,6 @@
 {
   "name": "vantacore-mcp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Local MCP server that runs the VantaCore engine on a Claude Code session file.",
   "type": "module",
   "license": "MIT",

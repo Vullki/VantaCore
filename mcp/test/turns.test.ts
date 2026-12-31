@@ -3,6 +3,12 @@ import { test } from 'node:test'
 import { findRequest, lastHumanTurns, leaveOutRequest, sameMessage } from '../src/turns.ts'
 import { assistant, command, queued, session, toolCall, user } from './fixture.ts'
 
+// What the capsule is made from: the lines that stay, and whether the request was found. (The call also returns which lines went.)
+const cut = (lines: string[], message: string): { lines: string[]; found: boolean } => {
+  const { lines: kept, found } = leaveOutRequest(lines, message)
+  return { lines: kept, found }
+}
+
 test('a plain request and everything after it is left out', () => {
   const lines = session(user('Fix the tide importer'), assistant('Fixed.'), user('handoff please'), assistant('On it.'))
   const out = leaveOutRequest(lines, 'Handoff  please')
@@ -13,7 +19,7 @@ test('a plain request and everything after it is left out', () => {
 test('a typed /handoff command is found, whatever message is passed', () => {
   for (const name of ['/handoff', '/handoff:handoff']) {
     const lines = session(user('Fix the tide importer'), assistant('Fixed.'), command(name, 'focus on tests'), assistant('On it.'))
-    assert.deepEqual(leaveOutRequest(lines, 'anything'), { lines: lines.slice(0, 2), found: true })
+    assert.deepEqual(cut(lines, 'anything'), { lines: lines.slice(0, 2), found: true })
   }
 })
 
@@ -31,12 +37,12 @@ test('a request typed while the agent works: only the request and the handoff it
     ...toolCall('Bash', { command: 'git commit -am "importer reads CSV"' }, '[main abc1234] importer reads CSV'),
     assistant('Fixed and pushed.'), toolCall(HANDOFF_CALL, {}, '')[0],
   )
-  assert.deepEqual(leaveOutRequest(lines, 'handoff when you are done'), { lines: [...lines.slice(0, 2), ...lines.slice(3, 6)], found: true })
+  assert.deepEqual(cut(lines, 'handoff when you are done'), { lines: [...lines.slice(0, 2), ...lines.slice(3, 6)], found: true })
 })
 
 test('a request typed while the agent works, with no handoff call yet: only the request goes', () => {
   const lines = session(user('Fix the tide importer'), assistant('Starting.'), queued('handoff when you are done'), assistant('Fixed.'))
-  assert.deepEqual(leaveOutRequest(lines, 'handoff when you are done'), { lines: [...lines.slice(0, 2), lines[3]], found: true })
+  assert.deepEqual(cut(lines, 'handoff when you are done'), { lines: [...lines.slice(0, 2), lines[3]], found: true })
 })
 
 test('a message between a request typed while the agent works and the handoff call stays, with its work', () => {
@@ -44,7 +50,7 @@ test('a message between a request typed while the agent works and the handoff ca
     user('Fix the tide importer'), assistant('Starting.'), queued('handoff when you are done'), assistant('Fixed.'),
     user('bump the version too'), assistant('Bumped to 0.3.0.'), ...toolCall('Skill', { skill: 'handoff:handoff' }, 'Launching skill'), assistant('Writing it.'),
   )
-  assert.deepEqual(leaveOutRequest(lines, 'handoff when you are done'), { lines: [...lines.slice(0, 2), ...lines.slice(3, 6)], found: true })
+  assert.deepEqual(cut(lines, 'handoff when you are done'), { lines: [...lines.slice(0, 2), ...lines.slice(3, 6)], found: true })
 })
 
 test('a second handoff call goes too, and the answer the user gave in between stays', () => {
@@ -52,7 +58,7 @@ test('a second handoff call goes too, and the answer the user gave in between st
     user('Fix the tide importer'), assistant('Fixed.'), user('handoff please'), ...toolCall(HANDOFF_CALL, {}, '2 sessions match'),
     assistant('Which one is this?'), user('the second one'), toolCall(HANDOFF_CALL, {}, '')[0],
   )
-  assert.deepEqual(leaveOutRequest(lines, 'handoff please'), { lines: [...lines.slice(0, 2), lines[6]], found: true })
+  assert.deepEqual(cut(lines, 'handoff please'), { lines: [...lines.slice(0, 2), lines[6]], found: true })
 })
 
 test('what counts as a handoff call', () => {
@@ -83,7 +89,7 @@ test('an old /handoff is not taken for a newer request that is quoted wrong', ()
   const lines = session(user('Fix it'), command('/handoff'), assistant('Done.'), user('please write it all down for the next session'), assistant('On it.'))
   assert.equal(requestLine(lines, 'make a summary for a new chat'), undefined)
   assert.equal(requestLine(lines, 'please do the handoff'), undefined, 'the word alone is not enough, it must come first')
-  assert.deepEqual(leaveOutRequest(lines, 'make a summary for a new chat'), { lines, found: false })
+  assert.deepEqual(cut(lines, 'make a summary for a new chat'), { lines, found: false })
 })
 
 test('else the newest /handoff command, when the message itself is that command', () => {
@@ -100,7 +106,7 @@ test('/my-handoff and /xhandoff are other commands', () => {
 
 test('no match leaves the session whole', () => {
   const lines = session(user('Fix it'), assistant('Fixed.'))
-  assert.deepEqual(leaveOutRequest(lines, 'handoff'), { lines, found: false })
+  assert.deepEqual(cut(lines, 'handoff'), { lines, found: false })
 })
 
 test('messages match past spacing, case, reminders, screenshots and masked keys', () => {
@@ -160,7 +166,7 @@ test('letters past the first 120 do not count', () => {
 
 test('a request whose session line carries a reminder is still found', () => {
   const lines = session(user('Fix it'), assistant('Fixed.'), user('handoff\n<system-reminder>Plan mode is off.</system-reminder>'), assistant('On it.'))
-  assert.deepEqual(leaveOutRequest(lines, 'handoff'), { lines: lines.slice(0, 2), found: true })
+  assert.deepEqual(cut(lines, 'handoff'), { lines: lines.slice(0, 2), found: true })
 })
 
 test('tool results and hidden lines are not user messages', () => {

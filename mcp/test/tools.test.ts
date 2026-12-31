@@ -98,6 +98,8 @@ test('work done after a request typed while the agent was working stays; the req
     for (const kept of ['CLOSING-SUMMARY', 'abc1234', 'daylight saving']) assert.ok(text.includes(kept), kept)
     for (const gone of ['handoff when you are done', 'handoff_capsule']) assert.ok(!text.includes(gone), gone)
   }
+  // The engine's stop point shows the first reply after the last message; the agent's real last words come after the list.
+  assert.match(out, /\n--- after the last message, the agent's latest reply ---\nCLOSING-SUMMARY: the importer now reads CSV/)
   assert.ok(capsule.includes('git push'))
 })
 
@@ -113,7 +115,7 @@ test('a request that is not in the file leaves nothing out and says so', async (
   assert.match(out, /\nhandoff request: not found in the file, nothing left out; WHERE IT STOPPED may show the request itself\n/)
 })
 
-test('the key parts in the answer are cut at 16,000 characters', async () => {
+test('the answer is the two key parts, then the user\'s own messages; what the engine guesses stays in the file', async () => {
   // Many decisions, rules and open items, each about another file, in a session long enough for the engine to keep many of them.
   const names = ['harbour', 'chart', 'station', 'importer', 'tide', 'offset', 'legend', 'picker', 'export', 'cache', 'axis', 'moon', 'gauge', 'pier', 'buoy', 'swell']
   const name = (n: number): string => `${names[n % 16]} ${names[(n * 7 + 3) % 16]} ${names[(n * 5 + 1) % 16]}`
@@ -131,11 +133,17 @@ test('the key parts in the answer are cut at 16,000 characters', async () => {
   put(ID_BUSY, session(...Array.from({ length: 60 }, (_, n) => round(n)).flat()))
   const out = await handoffCapsule({ session: ID_BUSY, handoff_request: 'x', only_handoff: false }, ctx)
   const capsule = readFileSync(/^capsule: (.+)$/m.exec(out)![1], 'utf8')
-  assert.ok(keyParts(capsule, Infinity).length > 17000, 'the session is busy enough for this test')
-  const parts = out.slice(out.indexOf('## WHERE IT STOPPED'))
+  const words = out.indexOf("\n\n## THE USER'S OWN MESSAGES\n")
+  assert.ok(words > 0, "the user's own messages follow the key parts")
+  const parts = out.slice(out.indexOf('## WHERE IT STOPPED'), words)
   assert.equal(parts, keyParts(capsule, 16000))
-  assert.ok(parts.endsWith('\n(cut here; the rest is in the capsule file)'))
-  assert.ok(parts.length > 15000 && parts.length < 16100, String(parts.length))
+  // All 60 typed messages: the answer keeps the first and the newest, the file keeps every one.
+  assert.match(out.slice(words), /\(60 messages\)/)
+  assert.ok(out.includes('src/decided-0.ts') && out.slice(words).includes('src/decided-59.ts'))
+  for (const n of [0, 30, 59]) assert.ok(capsule.slice(capsule.indexOf("## THE USER'S OWN MESSAGES")).includes(`src/decided-${n}.ts`), `message ${n} is in the file`)
+  for (const head of ['## CURRENT FINAL STATE', '## OPEN LOOPS / NEXT ACTIONS', '## DO NOT REPEAT / DO NOT CHANGE', '## DECISION LOG']) {
+    assert.ok(capsule.includes(`${head}\n`) && !out.includes(head), head)
+  }
 })
 
 test('no secret gets through', async () => {
