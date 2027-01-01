@@ -5,7 +5,7 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import * as z from 'zod'
 import { findSessions, handoffCapsule, toAnswer, type Context } from './tools.ts'
 
-const VERSION = '1.2.1' // a test keeps this equal to package.json
+const VERSION = '1.2.2' // a test keeps this equal to package.json
 
 const context = (): Context => ({ env: process.env, projectDir: process.env.CLAUDE_PROJECT_DIR || process.cwd(), now: new Date() })
 

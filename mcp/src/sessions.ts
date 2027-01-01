@@ -2,7 +2,7 @@
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, type Stats } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { OpenedSession, Store } from './stores.ts'
 import { findRequest, lastHumanTurns } from './turns.ts'
 
@@ -113,6 +113,32 @@ const byPath = (root: string, path: string): string => {
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0')
+
+const RECORDED_FOLDER = /"cwd":"((?:[^"\\]|\\.)*)"/g // a real key only: inside a message the quotes are escaped
+
+/**
+ * The folder a session works in, by its own record, so the handoff lands beside the work: the app can name the main
+ * project for a session that lives in a git worktree. Claude Code keeps a session under the slug of its folder, so of the
+ * folders its lines stood in, that one is its own. Another agent's session says its folder outright.
+ * `fallback` is used when the record names none, or a folder that is gone.
+ */
+export const sessionFolder = (info: SessionInfo, lines: string[], fallback: string): string => {
+  const usable = (folder: string | undefined): folder is string =>
+    folder !== undefined && isAbsolute(folder) && attempt(() => statSync(folder).isDirectory()) === true
+  if (info.harness !== undefined) return usable(info.folder) ? info.folder : fallback
+  const flat = (slug: string): string => (process.platform === 'win32' ? slug.toLowerCase() : slug)
+  const own = flat(basename(dirname(info.path)))
+  const tried = new Set<string>()
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    for (const match of lines[index].matchAll(RECORDED_FOLDER)) {
+      if (tried.has(match[1])) continue
+      tried.add(match[1])
+      const folder = attempt(() => JSON.parse(`"${match[1]}"`) as string)
+      if (folder !== undefined && flat(projectSlug(folder)) === own) return usable(folder) ? folder : fallback
+    }
+  }
+  return fallback
+}
 
 // The same folder however it is written: slashes, a closing slash, and letter case on Windows.
 const samePath = (a: string, b: string): boolean => {

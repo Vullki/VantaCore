@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.2 -- 2027-01-01
+
+Faults found in real use, on one long session in a git worktree.
+
+- The capsule and the handoff now go to the folder the session works in, by the session's own record. Before, a session in a git worktree got its capsule in the main project and its handoff in the worktree, when the app named the main project. A folder you name with a relative path is read from the session's folder too.
+- The stop point's commits, files and commands are now read off the session's own tool calls, newest first. Before, they were the engine's guess from the text, and on a long session they came from its first day.
+- A commit counts when a tool ran `git commit` and it did not fail, or when git reported one. A quiet commit prints nothing, so its hash is taken from a `git log --oneline` line in the same result; with no such line the commit is listed by its message, marked as having no hash in the record.
+- A file counts when a tool wrote it. A write that a hook or a permission refused is not listed.
+- The section `KEY COMMANDS / FILES / ARTIFACTS` is no longer in the answer. It is guessed from prose, so it stays in the capsule file with the other guessed sections.
+- Keys in a listed command are masked, and a long command is cut to one line between characters.
+
 ## 1.2.1 -- 2026-12-31
 
 - The package names itself for the MCP Registry: `net.vantacore/vantacore-mcp`. Nothing else changes.
