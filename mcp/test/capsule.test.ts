@@ -21,10 +21,10 @@ const sampleSession = session(
   assistant('Will do. Stopped with the chart offset still open. ' + filler(14)),
 ).join('\n')
 
-const HEADS = ['## WHERE IT STOPPED', '## KEY COMMANDS / FILES / ARTIFACTS']
-const GUESSED = ['## CURRENT FINAL STATE', '## OPEN LOOPS / NEXT ACTIONS', '## DO NOT REPEAT / DO NOT CHANGE', '## DECISION LOG']
+const HEADS = ['## WHERE IT STOPPED']
+const GUESSED = ['## CURRENT FINAL STATE', '## OPEN LOOPS / NEXT ACTIONS', '## DO NOT REPEAT / DO NOT CHANGE', '## DECISION LOG', '## KEY COMMANDS / FILES / ARTIFACTS']
 
-test('key parts: the two sections read straight off the session; the guessed ones stay in the capsule', async () => {
+test('key parts: the stop point; the sections guessed from prose stay in the capsule', async () => {
   const { compressed } = (await makeCapsule(sampleSession))!
   const parts = keyParts(compressed)
   assert.deepEqual(parts.split('\n').filter((l) => l.startsWith('## ')), HEADS)
